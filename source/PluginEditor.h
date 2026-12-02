@@ -63,6 +63,7 @@ private:
     HeaderButton prevPreset, nextPreset, abCopy;
     Switch abSwitch;
     int ticks = 0;
+    int lastOnMask = -1;
 };
 } // namespace ui
 

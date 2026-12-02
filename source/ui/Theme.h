@@ -31,6 +31,14 @@ namespace colours
     inline const juce::Colour drawerInk { 0xfff3e2d0 };
 }
 
+/** Short band tags shared by the curve nodes and the strip titles:
+    the six tone bands, then the two dynamic bands. */
+inline const char* bandTag (int band)
+{
+    static const char* tags[] { "S", "L", "LM", "HM", "P", "A", "D1", "D2" };
+    return band >= 0 && band < 8 ? tags[band] : "";
+}
+
 /** Embedded fonts (SIL Open Font License, see resources/fonts). */
 namespace fonts
 {
