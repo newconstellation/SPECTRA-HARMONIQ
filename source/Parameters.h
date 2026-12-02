@@ -30,6 +30,16 @@ namespace ids
     inline constexpr auto driveMode      = "drv_mode";
     inline constexpr auto driveBlend     = "drv_blend";
 
+    // Input transformer and tilt drive
+    inline constexpr auto transformerOn    = "xf_on";
+    inline constexpr auto transformerDrive = "xf_drive";
+    inline constexpr auto transformerFreq  = "xf_freq";
+    inline constexpr auto tiltDriveOn      = "td_on";
+    inline constexpr auto tiltDriveAmount  = "td_drive";
+    inline constexpr auto tiltDriveTilt    = "td_tilt";
+    inline constexpr auto tiltDriveChar    = "td_char";
+    inline constexpr auto tiltDriveMix     = "td_mix";
+
     inline constexpr auto lowCutOn    = "lc_on";
     inline constexpr auto lowCutFreq  = "lc_freq";
     inline constexpr auto lowCutSlope = "lc_slope";

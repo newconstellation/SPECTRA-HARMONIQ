@@ -117,12 +117,43 @@ TEST_F (ProcessorTest, DriveBusStaysTimeAlignedWithMainPath)
         {
             // At 4x, JUCE's integer-latency correction is a fractional all-pass whose
             // phase drifts near the top of the band: about 0.45 dB short at 15 kHz.
-            const auto tolerance = (os == 2.0f && f > 10000.0) ? 0.6 : 0.25;
+            const auto tolerance = (os > 1.5f && f > 10000.0) ? 0.6 : 0.25;
             const auto [mid, side] = measureMidSide (processor, f, 0.02f, 0.01f);
             EXPECT_NEAR (mid, 6.02, tolerance) << "os " << os << " f " << f;
             EXPECT_NEAR (side, 6.02, tolerance) << "os " << os << " f " << f;
         }
     }
+}
+
+TEST_F (ProcessorTest, ColourStagesAreCleanAtLowLevel)
+{
+    // Tilt drive with a strong tilt and the transformer, both on, at a level
+    // too low to saturate: the tilt and its inverse must cancel at every frequency.
+    setParam (processor, "td_on", 1.0f);
+    setParam (processor, "td_drive", 0.0f);
+    setParam (processor, "td_tilt", 6.0f);
+    setParam (processor, "xf_on", 1.0f);
+    for (auto os : { 0.0f, 1.0f })
+    {
+        setParam (processor, "os", os);
+        for (double f : { 60.0, 1000.0, 12000.0 })
+        {
+            const auto [mid, side] = measureMidSide (processor, f, 0.002f, 0.001f);
+            EXPECT_NEAR (mid, 0.0, 0.1) << "os " << os << " f " << f;
+            EXPECT_NEAR (side, 0.0, 0.1) << "os " << os << " f " << f;
+        }
+    }
+}
+
+TEST_F (ProcessorTest, LatencyCoversBothOversampledStages)
+{
+    setParam (processor, "os", 1.0f);
+    processor.prepareToPlay (fs, blockSize);
+    const auto twoX = processor.getLatencySamples();
+    setParam (processor, "os", 2.0f);
+    processor.prepareToPlay (fs, blockSize);
+    EXPECT_GT (processor.getLatencySamples(), twoX);
+    EXPECT_EQ (twoX % 2, 0);  // drive bus + tilt drive, one oversampler each
 }
 
 TEST_F (ProcessorTest, MidBandSendOnlyDrivesTheMid)

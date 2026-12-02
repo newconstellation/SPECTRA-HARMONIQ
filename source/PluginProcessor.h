@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "dsp/ColorStages.h"
 #include "dsp/CutFilter.h"
 #include "dsp/DriveBus.h"
 #include "dsp/LatencyDelay.h"
@@ -98,7 +99,20 @@ private:
         std::atomic<float>* blend = nullptr;
     };
 
+    struct ColorParams
+    {
+        std::atomic<float>* xfOn = nullptr;
+        std::atomic<float>* xfDrive = nullptr;
+        std::atomic<float>* xfFreq = nullptr;
+        std::atomic<float>* tdOn = nullptr;
+        std::atomic<float>* tdDrive = nullptr;
+        std::atomic<float>* tdTilt = nullptr;
+        std::atomic<float>* tdChar = nullptr;
+        std::atomic<float>* tdMix = nullptr;
+    };
+
     void updateLatency();
+    void processTiltDrive (float* left, float* right, int numSamples);
     void processDriveBus (float* busMid, float* busSide, int numSamples);
 
     void updateDspFromParameters();
@@ -106,6 +120,7 @@ private:
     std::array<BandParams, toneBands.size()> bandParams;
     std::array<DynamicParams, dynamicBands.size()> dynamicParams;
     DriveParams driveParams;
+    ColorParams colorParams;
     std::atomic<float>* oversampling = nullptr;
     std::atomic<float>* inputGain = nullptr;
     std::atomic<float>* outputGain = nullptr;
@@ -125,13 +140,20 @@ private:
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGainSmoothed, outputGainSmoothed;
     juce::SmoothedValue<float> widthSmoothed, wetMix;
-    juce::AudioBuffer<float> dryBuffer, busBuffer;
+    juce::AudioBuffer<float> dryBuffer, busBuffer, tiltDryBuffer;
 
     // Parallel drive bus, oversampled 2x or 4x (index 0 = 2x, 1 = 4x).
     dsp::DriveBus driveBus;
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> oversamplers;
     int oversamplingIndex = 0;  // 0 = 1x, 1 = 2x, 2 = 4x
-    dsp::LatencyDelay mainDelay, dryDelay;
+
+    // Colour stages: transformer at the base rate; tilt drive oversampled like the bus.
+    dsp::InputTransformer transformer;
+    dsp::TiltDrive tiltDrive;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> tiltOversamplers;
+
+    // Latency: the drive bus and the tilt drive each add one oversampler's latency.
+    dsp::LatencyDelay mainDelay, tiltDryDelay, dryDelay;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectraHarmoniqProcessor)
 };
