@@ -95,6 +95,10 @@ public:
 
     void reset() noexcept { s = 0.0; }
 
+    /** Linear form of the next low-pass output: gain() * x + offset(). */
+    double gain() const noexcept { return a; }
+    double offset() const noexcept { return (1.0 - a) * s; }
+
     /** Returns the low-pass output; high-pass is x - lowPass. */
     double processLowPass (double x) noexcept
     {

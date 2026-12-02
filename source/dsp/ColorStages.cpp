@@ -75,11 +75,24 @@ void TiltDrive::prepare (double sampleRate) noexcept
     rampStep = 1.0 / (rampSeconds * fs);
     const auto start = settings.enabled ? std::clamp (settings.mix, 0.0, 1.0) : 0.0;
     mix = { start, start };
+    for (auto& s : saturators)
+    {
+        s.setSelfErasure (false);
+        s.prepare (fs);
+    }
     reset();
+}
+
+void TiltDrive::setOversamplingFactor (int factor) noexcept
+{
+    for (auto& s : saturators)
+        s.prepare (fs * std::max (factor, 1));
 }
 
 void TiltDrive::reset() noexcept
 {
+    for (auto& s : saturators)
+        s.reset();
     for (auto& f : pre)
         f.reset();
     for (auto& f : post)
@@ -115,10 +128,12 @@ void TiltDrive::preTilt (int channel, float* data, int numSamples) noexcept
     }
 }
 
-void TiltDrive::saturate (float* data, int numSamples) noexcept
+void TiltDrive::saturate (int channel, float* data, int numSamples) noexcept
 {
+    auto& sat = saturators[static_cast<size_t> (channel & 1)];
+    const auto character = static_cast<AnalogSaturator::Character> (settings.character);
     for (int n = 0; n < numSamples; ++n)
-        data[n] = static_cast<float> (DriveBus::shape (drive * data[n], settings.character) / drive);
+        data[n] = static_cast<float> (sat.process (drive * data[n], character) / drive);
 }
 
 void TiltDrive::postTilt (int channel, float* data, const float* dry, int numSamples) noexcept

@@ -12,31 +12,23 @@ namespace
     constexpr double tiltPivotHz = 800.0;
     constexpr double dcCutoffHz = 8.0;
     constexpr double rampSeconds = 0.02;
-    constexpr double tubeBias = 0.25;
+    constexpr double headBumpHz = 65.0;
+    constexpr double headBumpQ = 1.0;
+    constexpr double headBumpMax = 0.26;      // about +2 dB at full bump
+    constexpr double headBumpFullDriveDb = 18.0;
 
     double dbToGain (double db) noexcept { return std::pow (10.0, db / 20.0); }
 }
 
 double DriveBus::shape (double x, Character character) noexcept
 {
-    switch (character)
-    {
-        case Character::tape:
-            // Smooth symmetric knee, gentler than tanh: mostly odd harmonics, soft top end.
-            return x / std::pow (1.0 + std::pow (std::abs (x), 2.5), 0.4);
+    return AnalogSaturator::shape (x, static_cast<AnalogSaturator::Character> (character));
+}
 
-        case Character::tube:
-        {
-            // Biased tanh: asymmetric, so it adds even harmonics. Unity slope at 0.
-            static const double t = std::tanh (tubeBias);
-            return (std::tanh (x + tubeBias) - t) / (1.0 - t * t);
-        }
-
-        case Character::iron:
-            // Exponential soft clip: firmer than tape, transformer-like odd harmonics.
-            return std::copysign (1.0 - std::exp (-std::abs (x)), x);
-    }
-    return x;
+void DriveBus::setOversamplingFactor (int factor) noexcept
+{
+    for (auto& c : channels)
+        c.saturator.prepare (fs * std::max (factor, 1));
 }
 
 void DriveBus::prepare (double sampleRate) noexcept
@@ -46,6 +38,12 @@ void DriveBus::prepare (double sampleRate) noexcept
     rampCoeff = 1.0 / (rampSeconds * fs);
     driveGain = targetDriveGain;
     mixGain = targetMixGain;
+    headBump = targetHeadBump;
+    for (auto& c : channels)
+    {
+        c.headBump.setCoefficients (headBumpHz, headBumpQ, fs);
+        c.saturator.prepare (fs);
+    }
     reset();
 }
 
@@ -56,6 +54,8 @@ void DriveBus::reset() noexcept
         c.focusLow.reset();
         c.focusHigh.reset();
         c.tilt.reset();
+        c.headBump.reset();
+        c.saturator.reset();
         c.dcState = c.dcPrev = 0.0;
     }
 }
@@ -65,6 +65,10 @@ void DriveBus::setSettings (const Settings& s) noexcept
     settings = s;
     targetDriveGain = dbToGain (std::clamp (s.driveDb, -12.0, 36.0));
     targetMixGain = s.enabled ? std::clamp (s.mix, 0.0, 1.0) * dbToGain (s.outputDb) : 0.0;
+
+    targetHeadBump = s.character == Character::tape
+        ? headBumpMax * std::clamp (s.driveDb / headBumpFullDriveDb, 0.0, 1.0)
+        : 0.0;
 
     const auto lo = std::max (s.focusLowHz, 10.0);
     const auto hi = std::max (s.focusHighHz, lo * 1.5);
@@ -124,17 +128,20 @@ void DriveBus::saturate (float* mid, float* side, int numSamples) noexcept
     const auto inc = (driveGain - start) / numSamples;
     const auto harmonicsOnly = settings.blend == Blend::harmonicsOnly ? 1.0 : 0.0;
 
+    const auto character = static_cast<AnalogSaturator::Character> (settings.character);
     float* data[2] = { mid, side };
-    for (auto* d : data)
+    for (size_t ch = 0; ch < 2; ++ch)
     {
+        auto* d = data[ch];
         if (d == nullptr)
             continue;
 
+        auto& sat = channels[ch].saturator;
         auto g = start;
         for (int n = 0; n < numSamples; ++n, g += inc)
         {
             const auto x = static_cast<double> (d[n]);
-            d[n] = static_cast<float> (shape (g * x, settings.character) / g - harmonicsOnly * x);
+            d[n] = static_cast<float> (sat.process (g * x, character) / g - harmonicsOnly * x);
         }
     }
 }
@@ -143,6 +150,7 @@ void DriveBus::finishOutput (float* mid, float* side, int numSamples) noexcept
 {
     float* data[2] = { mid, side };
     const auto startMix = mixGain;
+    const auto startBump = headBump;
 
     for (int ch = 0; ch < 2; ++ch)
     {
@@ -152,9 +160,17 @@ void DriveBus::finishOutput (float* mid, float* side, int numSamples) noexcept
 
         auto& c = channels[static_cast<size_t> (ch)];
         auto m = startMix;
+        auto bump = startBump;
         for (int n = 0; n < numSamples; ++n)
         {
-            const auto x = static_cast<double> (d[n]);
+            if (bump != targetHeadBump)
+                bump = targetHeadBump > bump ? std::min (bump + rampCoeff, targetHeadBump) : std::max (bump - rampCoeff, targetHeadBump);
+
+            // Tape head bump: a linear low-frequency lift. In Harmonics Only it
+            // shapes the harmonics alone, so small signals stay silent there.
+            auto x = static_cast<double> (d[n]);
+            const auto bp = c.headBump.process (x, Svf::Output::bandPassUnityPeak);
+            x += bump * bp;
             const auto y = x - c.dcPrev + dcCoeff * c.dcState;
             c.dcPrev = x;
             c.dcState = y;
@@ -165,6 +181,7 @@ void DriveBus::finishOutput (float* mid, float* side, int numSamples) noexcept
             d[n] = static_cast<float> (y * m);
         }
         mixGain = m;
+        headBump = bump;
     }
 }
 

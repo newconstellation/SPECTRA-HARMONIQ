@@ -166,6 +166,11 @@ void SpectraHarmoniqProcessor::updateLatency()
     mainDelay.setDelay (latency);
     tiltDryDelay.setDelay (latency);
     dryDelay.setDelay (2 * latency);
+
+    // The saturators run at the oversampled rate; keep their time constants right.
+    const auto factor = 1 << index;
+    driveBus.setOversamplingFactor (factor);
+    tiltDrive.setOversamplingFactor (factor);
     if (index > 0)
     {
         oversamplers[static_cast<size_t> (index - 1)]->reset();
@@ -443,7 +448,7 @@ void SpectraHarmoniqProcessor::processTiltDrive (float* left, float* right, int 
     if (oversamplingIndex == 0)
     {
         for (int ch = 0; ch < numCh; ++ch)
-            tiltDrive.saturate (io[ch], numSamples);
+            tiltDrive.saturate (ch, io[ch], numSamples);
     }
     else
     {
@@ -451,7 +456,7 @@ void SpectraHarmoniqProcessor::processTiltDrive (float* left, float* right, int 
         auto& os = *tiltOversamplers[static_cast<size_t> (oversamplingIndex - 1)];
         auto up = os.processSamplesUp (block);
         for (size_t ch = 0; ch < up.getNumChannels(); ++ch)
-            tiltDrive.saturate (up.getChannelPointer (ch), static_cast<int> (up.getNumSamples()));
+            tiltDrive.saturate (static_cast<int> (ch), up.getChannelPointer (ch), static_cast<int> (up.getNumSamples()));
         os.processSamplesDown (block);
     }
 
