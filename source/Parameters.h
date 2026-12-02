@@ -32,6 +32,14 @@ namespace ids
     inline constexpr auto mode      = "mode";
     inline constexpr auto sideFreq  = "sfreq";
     inline constexpr auto sideGain  = "sgain";
+
+    // Dynamic band suffixes (prefixes "dyn1", "dyn2")
+    inline constexpr auto threshold = "thresh";
+    inline constexpr auto ratio     = "ratio";
+    inline constexpr auto attack    = "attack";
+    inline constexpr auto release   = "release";
+    inline constexpr auto range     = "range";
+    inline constexpr auto detect    = "detect";
 }
 
 /** Which part of the stereo image a band works on. */
@@ -58,6 +66,24 @@ inline constexpr std::array<BandDefinition, 6> toneBands {{
     { "pres", "Presence", BandShapeChoice::bellOnly,       2000.0f, 12000.0f,  5000.0f,  -6.0f, 12.0f, 1.0f, 4.0f, 2.5f },
     { "air",  "Air",      BandShapeChoice::highShelfOnly,  8000.0f, 40000.0f, 16000.0f,  -6.0f, 12.0f, 1.0f, 4.0f, 1.0f },
 }};
+
+struct DynamicBandDefinition
+{
+    const char* prefix;
+    const char* name;
+    float defaultFreq;
+    int defaultShape;  // 0 Bell, 1 Low Shelf, 2 High Shelf
+};
+
+inline constexpr std::array<DynamicBandDefinition, 2> dynamicBands {{
+    { "dyn1", "Dyn 1",  250.0f, 0 },
+    { "dyn2", "Dyn 2", 5000.0f, 0 },
+}};
+
+inline juce::String bandParamId (const DynamicBandDefinition& band, const char* suffix)
+{
+    return juce::String (band.prefix) + "_" + suffix;
+}
 
 inline juce::String bandParamId (const BandDefinition& band, const char* suffix)
 {

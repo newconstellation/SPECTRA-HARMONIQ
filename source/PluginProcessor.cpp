@@ -42,6 +42,26 @@ SpectraHarmoniqProcessor::SpectraHarmoniqProcessor()
         p.sideFreq  = raw (bandParamId (def, ids::sideFreq));
         p.sideGain  = raw (bandParamId (def, ids::sideGain));
     }
+
+    for (size_t i = 0; i < dynamicBands.size(); ++i)
+    {
+        const auto& def = dynamicBands[i];
+        auto& p = dynamicParams[i];
+        p.on        = raw (bandParamId (def, ids::on));
+        p.shape     = raw (bandParamId (def, ids::shape));
+        p.freq      = raw (bandParamId (def, ids::freq));
+        p.gain      = raw (bandParamId (def, ids::gain));
+        p.bandwidth = raw (bandParamId (def, ids::bandwidth));
+        p.mode      = raw (bandParamId (def, ids::mode));
+        p.sideFreq  = raw (bandParamId (def, ids::sideFreq));
+        p.sideGain  = raw (bandParamId (def, ids::sideGain));
+        p.threshold = raw (bandParamId (def, ids::threshold));
+        p.ratio     = raw (bandParamId (def, ids::ratio));
+        p.attack    = raw (bandParamId (def, ids::attack));
+        p.release   = raw (bandParamId (def, ids::release));
+        p.range     = raw (bandParamId (def, ids::range));
+        p.detect    = raw (bandParamId (def, ids::detect));
+    }
 }
 
 bool SpectraHarmoniqProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -61,6 +81,8 @@ void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerB
         f.prepare (sampleRate, dsp::CutFilter::Type::lowCut);
     for (auto& f : highCuts)
         f.prepare (sampleRate, dsp::CutFilter::Type::highCut);
+    for (auto& d : dynamicEqs)
+        d.prepare (sampleRate);
 
     inputGainSmoothed.reset (sampleRate, rampSeconds);
     outputGainSmoothed.reset (sampleRate, rampSeconds);
@@ -87,6 +109,8 @@ void SpectraHarmoniqProcessor::reset()
         f.reset();
     for (auto& f : highCuts)
         f.reset();
+    for (auto& d : dynamicEqs)
+        d.reset();
 }
 
 void SpectraHarmoniqProcessor::updateDspFromParameters()
@@ -124,6 +148,28 @@ void SpectraHarmoniqProcessor::updateDspFromParameters()
 
         toneBanks[0].setBand (static_cast<int> (i), mid);
         toneBanks[1].setBand (static_cast<int> (i), side);
+    }
+
+    for (size_t i = 0; i < dynamicBands.size(); ++i)
+    {
+        const auto& p = dynamicParams[i];
+        using D = dsp::DynamicBand;
+        D::Settings d;
+        d.enabled = p.on->load() > 0.5f;
+        d.shape = static_cast<D::Shape> (juce::roundToInt (p.shape->load()));
+        d.mode = static_cast<D::Mode> (juce::roundToInt (p.mode->load()));
+        d.detect = static_cast<D::Detect> (juce::roundToInt (p.detect->load()));
+        d.freqHz = p.freq->load();
+        d.sideFreqHz = p.sideFreq->load();
+        d.gainDb = p.gain->load();
+        d.sideGainDb = p.sideGain->load();
+        d.bandwidthOctaves = p.bandwidth->load();
+        d.thresholdDb = p.threshold->load();
+        d.ratio = p.ratio->load();
+        d.attackMs = p.attack->load();
+        d.releaseMs = p.release->load();
+        d.rangeDb = p.range->load();
+        dynamicEqs[i].setSettings (d);
     }
 
     const auto lcSlope = static_cast<dsp::CutFilter::Slope> (juce::roundToInt (lowCutSlope->load()));
@@ -182,16 +228,21 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             }
         }
 
+        // Low cut -> parallel tone bank -> dynamic bands (series) -> high cut
         lowCuts[0].process (left, n);
         toneBanks[0].process (left, n);
-        highCuts[0].process (left, n);
-
         if (stereo)
         {
             lowCuts[1].process (right, n);
             toneBanks[1].process (right, n);
-            highCuts[1].process (right, n);
         }
+
+        for (auto& d : dynamicEqs)
+            d.process (left, right, n);
+
+        highCuts[0].process (left, n);
+        if (stereo)
+            highCuts[1].process (right, n);
 
         // Width, decode, output gain, and soft bypass against the dry signal.
         const float* dryL = dryBuffer.getReadPointer (0);

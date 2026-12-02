@@ -102,6 +102,44 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         layout.add (std::move (group));
     }
 
+    for (const auto& band : dynamicBands)
+    {
+        const String name (band.name);
+        auto group = std::make_unique<AudioProcessorParameterGroup> (band.prefix, name, " | ");
+        auto id = [&band] (const char* suffix) { return ParameterID { bandParamId (band, suffix), version }; };
+        auto ms = [] { return AudioParameterFloatAttributes().withLabel ("ms"); };
+
+        group->addChild (std::make_unique<AudioParameterBool> (id (ids::on), name + " On", false));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::shape), name + " Shape",
+            StringArray { "Bell", "Low Shelf", "High Shelf" }, band.defaultShape));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::freq), name + " Freq",
+            freqRange (20.0f, 20000.0f), band.defaultFreq, hz()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::gain), name + " Gain",
+            NormalisableRange<float> (-12.0f, 12.0f, 0.01f), 0.0f, db()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::bandwidth), name + " Bandwidth",
+            NormalisableRange<float> (0.1f, 4.0f, 0.01f), 1.0f, AudioParameterFloatAttributes().withLabel ("oct")));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::mode), name + " Mode",
+            StringArray { "Stereo", "Mid", "Side", "M/S Split" }, 0));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::sideFreq), name + " Side Freq",
+            freqRange (20.0f, 20000.0f), band.defaultFreq, hz()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::sideGain), name + " Side Gain",
+            NormalisableRange<float> (-12.0f, 12.0f, 0.01f), 0.0f, db()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::threshold), name + " Threshold",
+            NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -24.0f, db()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::ratio), name + " Ratio",
+            NormalisableRange<float> (1.0f, 20.0f, 0.01f, 0.4f), 2.0f, AudioParameterFloatAttributes().withLabel (":1")));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::attack), name + " Attack",
+            NormalisableRange<float> (0.1f, 200.0f, 0.01f, 0.35f), 10.0f, ms()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::release), name + " Release",
+            NormalisableRange<float> (5.0f, 2000.0f, 0.1f, 0.35f), 120.0f, ms()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::range), name + " Range",
+            NormalisableRange<float> (-18.0f, 18.0f, 0.01f), -6.0f, db()));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::detect), name + " Detect",
+            StringArray { "Self", "Opposite (M<>S)" }, 0));
+
+        layout.add (std::move (group));
+    }
+
     return layout;
 }
 
