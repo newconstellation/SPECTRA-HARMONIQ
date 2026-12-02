@@ -129,10 +129,25 @@ void GainChangeMeter::paint (juce::Graphics& g)
 
 // ---------------------------------------------------------------- CurveDisplay
 
-CurveDisplay::CurveDisplay (SpectraHarmoniqProcessor& p, std::array<juce::Value, 6>& e)
-    : processor (p), apvts (p.apvts), edit (e)
+CurveDisplay::CurveDisplay (SpectraHarmoniqProcessor& p, std::array<juce::Value, 6>& e, std::array<juce::Value, 2>& d)
+    : processor (p), apvts (p.apvts), edit (e), dynEdit (d)
 {
     spectrum.fill (-90.0f);
+}
+
+juce::String CurveDisplay::prefixOf (int band)
+{
+    return isDynamic (band) ? dynamicBands[(size_t) (band - 6)].prefix : toneBands[(size_t) band].prefix;
+}
+
+juce::Value& CurveDisplay::editOf (int band)
+{
+    return isDynamic (band) ? dynEdit[(size_t) (band - 6)] : edit[(size_t) band];
+}
+
+bool CurveDisplay::splitSide (const Node& n) const
+{
+    return n.side && juce::roundToInt (value (prefixOf (n.band) + "_" + ids::mode)) == 3;
 }
 
 juce::RangedAudioParameter* CurveDisplay::param (const juce::String& id) const { return apvts.getParameter (id); }
@@ -259,6 +274,28 @@ std::vector<CurveDisplay::Node> CurveDisplay::nodes() const
         else
             put (mode == 2, ids::freq, ids::gain);
     }
+
+    // Dynamic bands: at their frequency, riding the live gain change.
+    for (size_t i = 0; i < dynamicBands.size(); ++i)
+    {
+        const auto& def = dynamicBands[i];
+        auto id = [&def] (const char* s) { return bandParamId (def, s); };
+        const auto mode = juce::roundToInt (value (id (ids::mode)));
+        const bool on = value (id (ids::on)) > 0.5f;
+        auto put = [&] (bool side, bool sideSettings)
+        {
+            const auto gainDb = value (id (sideSettings ? ids::sideGain : ids::gain))
+                              + (on ? processor.getDynamicGainDb ((int) i, side ? 1 : 0) : 0.0f);
+            list.push_back ({ 6 + (int) i, side, { xOf (juce::jmin ((double) value (id (sideSettings ? ids::sideFreq : ids::freq)), fMax)), yOf (gainDb) } });
+        };
+        if (mode == 3)
+        {
+            put (false, false);
+            put (true, true);
+        }
+        else
+            put (mode == 2, false);
+    }
     return list;
 }
 
@@ -371,21 +408,33 @@ void CurveDisplay::paint (juce::Graphics& g)
         run (true, mid, juce::Colour (0xffe9eef4), {});
 
         // Nodes
-        for (const auto& n : nodes())
+        // Off bands first, so a band that is on is never hidden under a grey one.
+        auto list = nodes();
+        auto isOn = [this] (const Node& n) { return value (prefixOf (n.band) + "_" + ids::on) > 0.5f; };
+        std::stable_partition (list.begin(), list.end(), [&] (const Node& n) { return ! isOn (n); });
+        for (const auto& n : list)
         {
-            const auto& def = toneBands[(size_t) n.band];
-            const auto mode = juce::roundToInt (value (bandParamId (def, ids::mode)));
-            const auto colour = n.side ? colours::side : (mode == 0 ? juce::Colour (0xffe9eef4) : colours::mid);
-            const auto on = value (bandParamId (def, ids::on)) > 0.5f;
-            juce::Graphics::ScopedSaveState s2 (g);
-            g.setOpacity (on ? 1.0f : 0.35f);
-            const auto r = juce::Rectangle<float> (18.0f, 18.0f).withCentre (n.pos);
-            g.setColour (juce::Colour (0xd907080a));
+            const auto mode = juce::roundToInt (value (prefixOf (n.band) + "_" + ids::mode));
+            const auto on = isOn (n);
+            const auto colour = ! on ? colours::inkFaint
+                                     : (n.side ? colours::side : (mode == 0 ? juce::Colour (0xffe9eef4) : colours::mid));
+            const auto r = juce::Rectangle<float> (21.0f, 21.0f).withCentre (n.pos);
+            g.setColour (juce::Colour (on ? 0xd907080a : 0xb307080a));
             g.fillEllipse (r);
             g.setColour (colour);
-            g.drawEllipse (r, n.band == hoverBand ? 2.0f : 1.5f);
-            g.setFont (fonts::get (fonts::Face::monoMedium, 10.0f));
-            g.drawText (juce::String (n.band + 1), r.translated (0.0f, 0.5f), juce::Justification::centred, false);
+            if (isDynamic (n.band))
+            {
+                // Dynamic bands: a dashed ring, so they read apart from the tone bands.
+                juce::Path ring, dashed;
+                ring.addEllipse (r.reduced (0.5f));
+                const float dashes[] { 3.0f, 2.0f };
+                juce::PathStrokeType (n.band == hoverBand ? 2.0f : 1.5f).createDashedStroke (dashed, ring, dashes, 2);
+                g.fillPath (dashed);
+            }
+            else
+                g.drawEllipse (r.reduced (0.5f), n.band == hoverBand ? 2.0f : 1.5f);
+            g.setFont (fonts::get (fonts::Face::monoMedium, 9.5f));
+            g.drawText (bandTag (n.band), r.translated (0.0f, 0.5f), juce::Justification::centred, false);
         }
     }
 
@@ -426,47 +475,55 @@ void CurveDisplay::mouseDown (const juce::MouseEvent& e)
     if (! dragging)
         return;
 
-    const auto& def = toneBands[(size_t) dragging->band];
-    if (juce::roundToInt (value (bandParamId (def, ids::mode))) == 3)
-        edit[(size_t) dragging->band] = dragging->side ? 1 : 0;
-
-    const bool sideSettings = dragging->side && juce::roundToInt (value (bandParamId (def, ids::mode))) == 3;
-    for (auto* p : { param (bandParamId (def, sideSettings ? ids::sideFreq : ids::freq)), param (bandParamId (def, sideSettings ? ids::sideGain : ids::gain)) })
+    if (juce::roundToInt (value (prefixOf (dragging->band) + "_" + ids::mode)) == 3)
+        editOf (dragging->band) = dragging->side ? 1 : 0;
+    for (auto* p : dragParams (*dragging))
         p->beginChangeGesture();
+}
+
+std::vector<juce::RangedAudioParameter*> CurveDisplay::dragParams (const Node& n) const
+{
+    // Tone bands: frequency and gain. Dynamic bands: frequency only (their
+    // gain is set by threshold, ratio and range).
+    const auto prefix = prefixOf (n.band) + "_";
+    const bool side = splitSide (n);
+    std::vector<juce::RangedAudioParameter*> list { param (prefix + (side ? ids::sideFreq : ids::freq)) };
+    if (! isDynamic (n.band))
+        list.push_back (param (prefix + (side ? ids::sideGain : ids::gain)));
+    return list;
 }
 
 void CurveDisplay::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging)
         return;
-    const auto& def = toneBands[(size_t) dragging->band];
-    const bool sideSettings = dragging->side && juce::roundToInt (value (bandParamId (def, ids::mode))) == 3;
-    auto* f = param (bandParamId (def, sideSettings ? ids::sideFreq : ids::freq));
-    auto* g = param (bandParamId (def, sideSettings ? ids::sideGain : ids::gain));
-    f->setValueNotifyingHost (f->convertTo0to1 ((float) juce::jlimit ((double) def.minFreq, (double) def.maxFreq, hzOf (e.position.x))));
-    g->setValueNotifyingHost (g->convertTo0to1 ((float) juce::jlimit ((double) def.minGain, (double) def.maxGain, dbOf (e.position.y))));
+    const auto list = dragParams (*dragging);
+    auto set = [] (juce::RangedAudioParameter* p, double v)
+    {
+        const auto& range = p->getNormalisableRange();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit ((double) range.start, (double) range.end, v)));
+    };
+    set (list[0], hzOf (e.position.x));
+    if (list.size() > 1)
+        set (list[1], dbOf (e.position.y));
 }
 
 void CurveDisplay::mouseUp (const juce::MouseEvent&)
 {
     if (! dragging)
         return;
-    const auto& def = toneBands[(size_t) dragging->band];
-    const bool sideSettings = dragging->side && juce::roundToInt (value (bandParamId (def, ids::mode))) == 3;
-    for (auto* p : { param (bandParamId (def, sideSettings ? ids::sideFreq : ids::freq)), param (bandParamId (def, sideSettings ? ids::sideGain : ids::gain)) })
+    for (auto* p : dragParams (*dragging))
         p->endChangeGesture();
     dragging.reset();
 }
 
 void CurveDisplay::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    // Double-click a node: its gain back to 0 dB.
+    // Double-click a tone band's node: its gain back to 0 dB.
     for (const auto& n : nodes())
-        if (n.pos.getDistanceFrom (e.position) < 12.0f)
+        if (n.pos.getDistanceFrom (e.position) < 12.0f && ! isDynamic (n.band))
         {
-            const auto& def = toneBands[(size_t) n.band];
-            const bool sideSettings = n.side && juce::roundToInt (value (bandParamId (def, ids::mode))) == 3;
-            auto* g = param (bandParamId (def, sideSettings ? ids::sideGain : ids::gain));
+            auto* g = param (prefixOf (n.band) + "_" + (splitSide (n) ? ids::sideGain : ids::gain));
             g->beginChangeGesture();
             g->setValueNotifyingHost (g->convertTo0to1 (0.0f));
             g->endChangeGesture();

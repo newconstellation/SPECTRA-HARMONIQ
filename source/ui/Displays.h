@@ -46,13 +46,14 @@ private:
 };
 
 /** The hero display: Mid and Side response curves (the same maths as the
-    tone bank), a spectrum analyzer of the output, and draggable numbered
-    nodes for the six tone bands. */
+    tone bank), a spectrum analyzer of the output, and draggable nodes tagged
+    S L LM HM P A for the tone bands and D1 D2 for the dynamic bands. Nodes
+    of bands that are off are drawn grey. */
 class CurveDisplay final : public juce::Component
 {
 public:
-    /** editValues[i] is band i's Mid/Side edit switch, set when a split node is grabbed. */
-    CurveDisplay (SpectraHarmoniqProcessor&, std::array<juce::Value, 6>& editValues);
+    /** The Mid/Side edit switches of the tone and dynamic bands, set when a split node is grabbed. */
+    CurveDisplay (SpectraHarmoniqProcessor&, std::array<juce::Value, 6>& toneEdit, std::array<juce::Value, 2>& dynEdit);
 
     void update();   // timer: analyzer + repaint
     void paint (juce::Graphics&) override;
@@ -66,7 +67,13 @@ public:
     double responseDb (int channel, double hz) const;
 
 private:
-    struct Node { int band; bool side; juce::Point<float> pos; };
+    struct Node { int band; bool side; juce::Point<float> pos; };   // band 0-5 tone, 6-7 dynamic
+
+    static bool isDynamic (int band) { return band >= 6; }
+    static juce::String prefixOf (int band);
+    juce::Value& editOf (int band);
+    bool splitSide (const Node&) const;   // the node is the Side half of a split band
+    std::vector<juce::RangedAudioParameter*> dragParams (const Node&) const;
 
     float xOf (double hz) const;
     double hzOf (float x) const;
@@ -80,6 +87,7 @@ private:
     SpectraHarmoniqProcessor& processor;
     juce::AudioProcessorValueTreeState& apvts;
     std::array<juce::Value, 6>& edit;
+    std::array<juce::Value, 2>& dynEdit;
 
     static constexpr int fftOrder = 12, fftSize = 1 << fftOrder, numPoints = 200;
     juce::dsp::FFT fft { fftOrder };

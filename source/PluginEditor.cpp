@@ -216,7 +216,7 @@ void PresetDisplay::showSaveBox()
 
 Panel::Panel (SpectraHarmoniqProcessor& p)
     : processor (p),
-      curve (p, bandEdit),
+      curve (p, bandEdit, dynEdit),
       inMeter ("IN", [&p] (int ch) { return p.takeInputPeak (ch); }),
       outMeter ("OUT", [&p] (int ch) { return p.takeOutputPeak (ch); }),
       presetDisplay (p.presets),
@@ -444,6 +444,19 @@ void Panel::tick()
     abCopy.setText (processor.presets.getActiveSlot() == 0 ? juce::String (juce::CharPointer_UTF8 ("A\xe2\x86\x92" "B"))
                                                            : juce::String (juce::CharPointer_UTF8 ("B\xe2\x86\x92" "A")));
 
+    int onMask = 0;
+    for (int b = 0; b < 8; ++b)
+    {
+        const auto prefix = juce::String (b < 6 ? toneBands[(size_t) b].prefix : dynamicBands[(size_t) b - 6].prefix);
+        if (processor.apvts.getRawParameterValue (prefix + "_" + ids::on)->load() > 0.5f)
+            onMask |= 1 << b;
+    }
+    if (onMask != lastOnMask)
+    {
+        lastOnMask = onMask;
+        repaint (L::find ("deck").toNearestInt());  // band tags
+    }
+
     if (++ticks % 6 == 0)
     {
         presetDisplay.refresh();
@@ -514,15 +527,31 @@ void Panel::paintStripTitles (juce::Graphics& g)
         auto font = fonts::legendBold (13.0f);
         font.setExtraKerningFactor (0.16f);
         const auto nameW = juce::GlyphArrangement::getStringWidth (font, name.toUpperCase());
-        const bool numbered = band >= 0 && band < 6;
-        const auto numW = numbered ? 12.0f : 0.0f;
-        auto x = r.getCentreX() - (nameW + numW) * 0.5f;
-        if (numbered)
+        // The band's tag, as on its curve node; grey when the band is off.
+        const bool tagged = band >= 0 && band < 8;
+        const auto tagW = tagged ? 23.0f : 0.0f;
+        auto x = r.getCentreX() - (nameW + tagW) * 0.5f;
+        if (tagged)
         {
-            g.setColour (colours::inkFaint);
-            g.setFont (fonts::get (fonts::Face::monoMedium, 10.0f));
-            g.drawText (juce::String (band + 1), juce::Rectangle<float> (x, title.getY() + 1.0f, 10.0f, title.getHeight()), juce::Justification::centredLeft, false);
-            x += numW;
+            const auto prefix = juce::String (band < 6 ? toneBands[(size_t) band].prefix : dynamicBands[(size_t) band - 6].prefix);
+            const bool on = processor.apvts.getRawParameterValue (prefix + "_" + ids::on)->load() > 0.5f;
+            const auto badge = juce::Rectangle<float> (17.0f, 17.0f).withCentre ({ x + 8.5f, title.getCentreY() });
+            g.setColour (colours::groove);
+            g.fillEllipse (badge);
+            g.setColour (on ? colours::ink.withAlpha (0.8f) : colours::inkFaint);
+            if (band >= 6)
+            {
+                juce::Path ring, dashed;
+                ring.addEllipse (badge.reduced (0.5f));
+                const float dashes[] { 2.5f, 1.8f };
+                juce::PathStrokeType (1.2f).createDashedStroke (dashed, ring, dashes, 2);
+                g.fillPath (dashed);
+            }
+            else
+                g.drawEllipse (badge.reduced (0.5f), 1.2f);
+            g.setFont (fonts::get (fonts::Face::monoMedium, 8.5f));
+            g.drawText (bandTag (band), badge.translated (0.0f, 0.5f), juce::Justification::centred, false);
+            x += tagW;
         }
         g.setColour (colours::title);
         g.setFont (font);
