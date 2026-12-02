@@ -58,7 +58,7 @@ namespace ids
     inline constexpr auto sideGain  = "sgain";
     inline constexpr auto driveSend = "drive";   // send into the drive bus
 
-    // Dynamic band suffixes (prefixes "dyn1", "dyn2")
+    // Dynamic band suffixes (prefixes "dyn1", "dyn2"). They have no drive send.
     inline constexpr auto threshold = "thresh";
     inline constexpr auto ratio     = "ratio";
     inline constexpr auto attack    = "attack";
