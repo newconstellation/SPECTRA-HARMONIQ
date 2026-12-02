@@ -85,6 +85,14 @@ public:
         a = g / (1.0 + g);
     }
 
+    /** Sets the integrator gain directly (g = tan(pi * f / fs)). */
+    void setG (double g) noexcept { a = g / (1.0 + g); }
+
+    static double gFor (double freqHz, double sampleRate) noexcept
+    {
+        return std::tan (std::numbers::pi * std::fmin (std::fmax (freqHz, 1.0), 0.49 * sampleRate) / sampleRate);
+    }
+
     void reset() noexcept { s = 0.0; }
 
     /** Returns the low-pass output; high-pass is x - lowPass. */
