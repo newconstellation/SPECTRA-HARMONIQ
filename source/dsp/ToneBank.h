@@ -1,0 +1,84 @@
+#pragma once
+
+#include "Svf.h"
+
+#include <array>
+#include <cstddef>
+
+namespace sh::dsp
+{
+
+/** The parallel tone bank for one channel (Mid or Side).
+
+    Bands sum like a passive EQ:
+      - boosts feed forward:  H_boost = 1 + sum(k_i * B_i),     k_i = G_i - 1
+      - cuts sit in feedback: H_cut   = 1 / (1 + sum(c_i * B_i)), c_i = 1/G_i - 1
+      - output = H_cut * H_boost
+
+    where B_i is each band's unity-peak core (band-pass for bells, low-pass for
+    low shelves, high-pass for high shelves). The feedback loop is delay-free
+    and solved exactly per sample with the SVF linear form.
+
+    One filter instance per band, always fed the cut-stage output, so a band
+    can move smoothly between boost and cut under automation.
+
+    Real-time safe: no allocation after construction. Parameters are set once
+    per block with setBand(); the bank ramps to them internally.
+*/
+class ToneBank
+{
+public:
+    static constexpr int maxBands = 8;
+
+    enum class Shape { bell, lowShelf, highShelf };
+
+    struct BandSettings
+    {
+        Shape shape = Shape::bell;
+        double freqHz = 1000.0;
+        double gainDb = 0.0;
+        double bandwidthOctaves = 1.0;
+        bool enabled = true;
+    };
+
+    void prepare (double sampleRate, int numBands) noexcept;
+    void reset() noexcept;
+
+    /** Sets a band's target. Call before process() each block. */
+    void setBand (int index, const BandSettings& settings) noexcept;
+
+    /** Processes one channel in place. */
+    void process (float* samples, int numSamples) noexcept;
+
+    /** Snaps all smoothed values to their targets (for tests and state loads). */
+    void snapToTargets() noexcept;
+
+    static double bandwidthToQ (double octaves) noexcept;
+
+private:
+    struct Band
+    {
+        Svf filter;
+        Svf::Output output = Svf::Output::bandPassUnityPeak;
+        Shape shape = Shape::bell;
+        double q = 1.0;
+
+        double targetLogFreq = 0.0, currentLogFreq = 0.0;
+        double targetGain = 1.0, currentGain = 1.0;  // linear; 1.0 when disabled
+
+        double boost = 0.0;  // k
+        double cut = 0.0;    // c
+    };
+
+    void updateCoefficients (Band& band) noexcept;
+    void advanceSmoothing() noexcept;
+
+    static constexpr int subBlockSize = 16;
+    std::array<Band, maxBands> bands {};
+    int numActiveBands = 0;
+    double fs = 48000.0;
+    double smoothingCoeff = 0.0;
+    bool needsInit = true;
+};
+
+} // namespace sh::dsp

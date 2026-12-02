@@ -1,0 +1,108 @@
+#include "Parameters.h"
+
+namespace sh
+{
+
+namespace
+{
+    using namespace juce;
+
+    constexpr int version = 1;
+
+    NormalisableRange<float> freqRange (float min, float max)
+    {
+        NormalisableRange<float> range (min, max);
+        range.setSkewForCentre (std::sqrt (min * max));  // log-like feel
+        return range;
+    }
+
+    AudioParameterFloatAttributes hz()
+    {
+        return AudioParameterFloatAttributes()
+            .withLabel ("Hz")
+            .withStringFromValueFunction ([] (float v, int)
+            {
+                return v >= 1000.0f ? String (v / 1000.0f, 2) + "k" : String (v, v < 100.0f ? 1 : 0);
+            });
+    }
+
+    AudioParameterFloatAttributes db()
+    {
+        return AudioParameterFloatAttributes()
+            .withLabel ("dB")
+            .withStringFromValueFunction ([] (float v, int) { return String (v, 1); });
+    }
+
+    void addFloat (AudioProcessorValueTreeState::ParameterLayout& layout, const String& id, const String& name,
+                   NormalisableRange<float> range, float def, AudioParameterFloatAttributes attrs)
+    {
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, version }, name, range, def, attrs));
+    }
+
+    const StringArray slopes { "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct" };
+}
+
+AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    AudioProcessorValueTreeState::ParameterLayout layout;
+
+    addFloat (layout, ids::inputGain, "Input", { -18.0f, 18.0f, 0.01f }, 0.0f, db());
+    addFloat (layout, ids::outputGain, "Output", { -18.0f, 18.0f, 0.01f }, 0.0f, db());
+    addFloat (layout, ids::width, "Width", { 0.0f, 200.0f, 0.1f }, 100.0f,
+              AudioParameterFloatAttributes().withLabel ("%"));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ids::bypass, version }, "Bypass", false));
+
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ids::lowCutOn, version }, "Low Cut On", false));
+    addFloat (layout, ids::lowCutFreq, "Low Cut Freq", freqRange (10.0f, 300.0f), 20.0f, hz());
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::lowCutSlope, version }, "Low Cut Slope", slopes, 1));
+
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { ids::highCutOn, version }, "High Cut On", false));
+    addFloat (layout, ids::highCutFreq, "High Cut Freq", freqRange (4000.0f, 30000.0f), 22000.0f, hz());
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::highCutSlope, version }, "High Cut Slope", slopes, 1));
+
+    for (const auto& band : toneBands)
+    {
+        const String name (band.name);
+        auto group = std::make_unique<AudioProcessorParameterGroup> (band.prefix, name, " | ");
+
+        group->addChild (std::make_unique<AudioParameterBool> (
+            ParameterID { bandParamId (band, ids::on), version }, name + " On", true));
+
+        if (band.shapeChoice == BandShapeChoice::lowShelfOrBell)
+            group->addChild (std::make_unique<AudioParameterChoice> (
+                ParameterID { bandParamId (band, ids::shape), version }, name + " Shape",
+                StringArray { "Shelf", "Bell" }, String (band.prefix) == "sub" ? 0 : 1));
+
+        group->addChild (std::make_unique<AudioParameterFloat> (
+            ParameterID { bandParamId (band, ids::freq), version }, name + " Freq",
+            freqRange (band.minFreq, band.maxFreq), band.defaultFreq, hz()));
+
+        group->addChild (std::make_unique<AudioParameterFloat> (
+            ParameterID { bandParamId (band, ids::gain), version }, name + " Gain",
+            NormalisableRange<float> (band.minGain, band.maxGain, 0.01f), 0.0f, db()));
+
+        if (band.shapeChoice != BandShapeChoice::highShelfOnly)
+            group->addChild (std::make_unique<AudioParameterFloat> (
+                ParameterID { bandParamId (band, ids::bandwidth), version }, name + " Bandwidth",
+                NormalisableRange<float> (band.minBw, band.maxBw, 0.01f), band.defaultBw,
+                AudioParameterFloatAttributes().withLabel ("oct")));
+
+        group->addChild (std::make_unique<AudioParameterChoice> (
+            ParameterID { bandParamId (band, ids::mode), version }, name + " Mode",
+            StringArray { "Stereo", "Mid", "Side", "M/S Split" }, 0));
+
+        group->addChild (std::make_unique<AudioParameterFloat> (
+            ParameterID { bandParamId (band, ids::sideFreq), version }, name + " Side Freq",
+            freqRange (band.minFreq, band.maxFreq), band.defaultFreq, hz()));
+
+        group->addChild (std::make_unique<AudioParameterFloat> (
+            ParameterID { bandParamId (band, ids::sideGain), version }, name + " Side Gain",
+            NormalisableRange<float> (band.minGain, band.maxGain, 0.01f), 0.0f, db()));
+
+        layout.add (std::move (group));
+    }
+
+    return layout;
+}
+
+} // namespace sh
