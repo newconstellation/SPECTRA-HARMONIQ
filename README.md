@@ -21,6 +21,28 @@ With `SH_COPY_PLUGIN=ON` the AU and VST3 are copied into
 `~/Library/Audio/Plug-Ins/` after each build. Unsigned development builds are
 fine for local testing.
 
+## Installer (macOS)
+
+```sh
+packaging/build_installer.sh
+```
+
+Builds a universal (Apple silicon + Intel) Release and writes
+`dist/SPECTRA-HARMONIQ-<version>-macOS.pkg`, which installs the AU and VST3
+into `/Library/Audio/Plug-Ins/`. The version comes from `project()` in
+`CMakeLists.txt`.
+
+Signing and notarization are optional, through environment variables:
+
+| Variable | What |
+|---|---|
+| `SH_SIGN_APP` | "Developer ID Application: …" identity, signs the plug-ins |
+| `SH_SIGN_INSTALLER` | "Developer ID Installer: …" identity, signs the .pkg |
+| `SH_NOTARY_PROFILE` | `notarytool` keychain profile, notarizes and staples the .pkg |
+
+Without them the installer is unsigned: fine on your own Macs, while other
+people get a Gatekeeper warning and need to right-click > Open.
+
 ## Layout
 
 | Path | What |
