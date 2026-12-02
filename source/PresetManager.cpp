@@ -243,6 +243,18 @@ std::optional<PresetManager::Snapshot> PresetManager::readFile (const juce::File
             if (params[i]->getParameterID() == id)
                 values[i] = params[i]->getNormalisableRange().snapToLegalValue (static_cast<float> (e->getDoubleAttribute ("value")));
     }
+
+    // Presets saved before the dynamic bands had a Side threshold: start it
+    // where the shared threshold was.
+    for (const auto& def : dynamicBands)
+    {
+        const auto sideId = bandParamId (def, ids::sideThreshold);
+        if (xml->getChildByAttribute ("id", sideId) == nullptr)
+            if (auto* shared = xml->getChildByAttribute ("id", bandParamId (def, ids::threshold)))
+                for (size_t i = 0; i < params.size(); ++i)
+                    if (params[i]->getParameterID() == sideId)
+                        values[i] = static_cast<float> (shared->getDoubleAttribute ("value"));
+    }
     return values;
 }
 

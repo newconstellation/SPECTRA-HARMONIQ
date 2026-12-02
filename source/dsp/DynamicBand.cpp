@@ -111,9 +111,9 @@ double DynamicBand::envelopeDb (const Channel& c) noexcept
     return c.envelope > 1.0e-6 ? 20.0 * std::log10 (c.envelope) : floorDb;
 }
 
-double DynamicBand::computeDynamicDb (double levelDb) const noexcept
+double DynamicBand::computeDynamicDb (double levelDb, double thresholdDb) const noexcept
 {
-    const auto over = levelDb - settings.thresholdDb;
+    const auto over = levelDb - thresholdDb;
     if (over <= 0.0)
         return 0.0;
 
@@ -163,14 +163,15 @@ void DynamicBand::process (float* mid, float* side, int numSamples, float* sendM
             if (linked)
             {
                 followEnvelope (channels[0], std::max (levelM, levelS));
-                dynDb[0] = dynDb[1] = computeDynamicDb (envelopeDb (channels[0]));
+                dynDb[0] = dynDb[1] = computeDynamicDb (envelopeDb (channels[0]), settings.thresholdDb);
             }
             else
             {
                 followEnvelope (channels[0], levelM);
                 followEnvelope (channels[1], levelS);
-                dynDb[0] = settings.mode == Mode::side ? 0.0 : computeDynamicDb (envelopeDb (channels[0]));
-                dynDb[1] = settings.mode == Mode::mid ? 0.0 : computeDynamicDb (envelopeDb (channels[1]));
+                const auto sideThreshold = settings.mode == Mode::split ? settings.sideThresholdDb : settings.thresholdDb;
+                dynDb[0] = settings.mode == Mode::side ? 0.0 : computeDynamicDb (envelopeDb (channels[0]), settings.thresholdDb);
+                dynDb[1] = settings.mode == Mode::mid ? 0.0 : computeDynamicDb (envelopeDb (channels[1]), sideThreshold);
             }
 
             for (int ch = 0; ch < (hasSide ? 2 : 1); ++ch)

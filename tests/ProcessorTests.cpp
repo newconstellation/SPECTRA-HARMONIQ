@@ -226,6 +226,29 @@ TEST_F (ProcessorTest, DynamicBandsHaveNoDriveSend)
     EXPECT_NE (processor.apvts.getParameter ("dyn1_bw"), nullptr);  // the dynamic bell's width (Q)
 }
 
+TEST_F (ProcessorTest, OldSessionsGetSideThresholdFromSharedThreshold)
+{
+    // A session saved before dynN_sthresh existed: the Side threshold should
+    // start where the shared threshold was, not at the default.
+    setParam (processor, "dyn1_thresh", -33.0f);
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    ASSERT_NE (xml, nullptr);
+    xml->removeChildElement (xml->getChildByAttribute ("id", "dyn1_sthresh"), true);
+    juce::MemoryBlock oldState;
+    juce::AudioProcessor::copyXmlToBinary (*xml, oldState);
+
+    setParam (processor, "dyn1_thresh", -10.0f);
+    processor.setStateInformation (oldState.getData(), (int) oldState.getSize());
+    EXPECT_NEAR (processor.apvts.getRawParameterValue ("dyn1_sthresh")->load(), -33.0f, 0.05f);
+}
+
+TEST_F (ProcessorTest, TiltDriveStartsAtZero)
+{
+    EXPECT_FLOAT_EQ (processor.apvts.getRawParameterValue ("td_drive")->load(), 0.0f);
+}
+
 TEST_F (ProcessorTest, FactoryPresetsLoadAndTrackEdits)
 {
     auto& presets = processor.presets;

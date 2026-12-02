@@ -130,6 +130,8 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             NormalisableRange<float> (-12.0f, 12.0f, 0.01f), 0.0f, db()));
         group->addChild (std::make_unique<AudioParameterFloat> (id (ids::threshold), name + " Threshold",
             NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -24.0f, db()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::sideThreshold), name + " Side Threshold",
+            NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -24.0f, db()));
         group->addChild (std::make_unique<AudioParameterFloat> (id (ids::ratio), name + " Ratio",
             NormalisableRange<float> (1.0f, 20.0f, 0.01f, 0.4f), 2.0f, AudioParameterFloatAttributes().withLabel (":1")));
         group->addChild (std::make_unique<AudioParameterFloat> (id (ids::attack), name + " Attack",
@@ -185,7 +187,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         auto td = std::make_unique<AudioProcessorParameterGroup> ("td", "Tilt Drive", " | ");
         td->addChild (std::make_unique<AudioParameterBool> (id (ids::tiltDriveOn), "Tilt Drive On", false));
         td->addChild (std::make_unique<AudioParameterFloat> (id (ids::tiltDriveAmount), "Tilt Drive",
-            NormalisableRange<float> (0.0f, 18.0f, 0.01f), 6.0f, db()));
+            NormalisableRange<float> (0.0f, 18.0f, 0.01f), 0.0f, db()));
         td->addChild (std::make_unique<AudioParameterFloat> (id (ids::tiltDriveTilt), "Tilt",
             NormalisableRange<float> (-6.0f, 6.0f, 0.01f), 0.0f, db()));
         td->addChild (std::make_unique<AudioParameterChoice> (id (ids::tiltDriveChar), "Tilt Drive Character",

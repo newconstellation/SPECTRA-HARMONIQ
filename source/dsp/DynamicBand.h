@@ -44,6 +44,7 @@ public:
         double gainDb = 0.0, sideGainDb = 0.0;   // static gain
         double bandwidthOctaves = 1.0;
         double thresholdDb = -24.0;
+        double sideThresholdDb = -24.0;   // used by the Side half in split mode
         double ratio = 2.0;
         double attackMs = 10.0, releaseMs = 120.0;
         double rangeDb = -6.0;
@@ -77,7 +78,7 @@ private:
 
     void updateFilters() noexcept;
     double detectorLevel (Channel& c, double input) noexcept;
-    double computeDynamicDb (double levelDb) const noexcept;
+    double computeDynamicDb (double levelDb, double thresholdDb) const noexcept;
     void followEnvelope (Channel& c, double level) const noexcept;
     static double envelopeDb (const Channel& c) noexcept;
     Svf::Output coreOutput() const noexcept;

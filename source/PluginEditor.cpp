@@ -295,7 +295,7 @@ Knob& Panel::addKnob (const char* rawId, juce::Rectangle<float> bounds, juce::Re
         else if (suffix == ids::bandwidth){ s.label = "Width"; s.format = Formats::oct; }
         else if (suffix == ids::driveSend){ s.label = "Drive"; s.ring = Knob::Ring::copper; s.format = Formats::pct; }
         else if (suffix == ids::range)    { s.label = "Range"; s.ring = Knob::Ring::bipolar; }
-        else if (suffix == ids::threshold){ s.label = "Thresh"; s.format = Formats::thr; }
+        else if (suffix == ids::threshold){ s.label = "Thresh"; s.format = Formats::thr; sideId = prefix + "_" + ids::sideThreshold; }
         else if (suffix == ids::ratio)    { s.label = "Ratio"; s.format = Formats::ratio; }
         else if (suffix == ids::attack)   { s.label = "Atk"; s.format = Formats::ms; }
         else if (suffix == ids::release)  { s.label = "Rel"; s.format = Formats::ms; }
