@@ -41,8 +41,9 @@ jobs:
 
       - name: Prototype check (parallel summing math)
         run: |
-          python3 -m pip install --quiet numpy matplotlib
-          python3 prototype/parallel_bank.py
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet numpy matplotlib
+          .venv/bin/python prototype/parallel_bank.py
 
       - name: auval
         run: |
