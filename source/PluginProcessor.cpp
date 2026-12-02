@@ -41,7 +41,46 @@ SpectraHarmoniqProcessor::SpectraHarmoniqProcessor()
         p.mode      = raw (bandParamId (def, ids::mode));
         p.sideFreq  = raw (bandParamId (def, ids::sideFreq));
         p.sideGain  = raw (bandParamId (def, ids::sideGain));
+        p.driveSend = raw (bandParamId (def, ids::driveSend));
     }
+
+    for (size_t i = 0; i < dynamicBands.size(); ++i)
+    {
+        const auto& def = dynamicBands[i];
+        auto& p = dynamicParams[i];
+        p.on        = raw (bandParamId (def, ids::on));
+        p.shape     = raw (bandParamId (def, ids::shape));
+        p.freq      = raw (bandParamId (def, ids::freq));
+        p.gain      = raw (bandParamId (def, ids::gain));
+        p.bandwidth = raw (bandParamId (def, ids::bandwidth));
+        p.mode      = raw (bandParamId (def, ids::mode));
+        p.sideFreq  = raw (bandParamId (def, ids::sideFreq));
+        p.sideGain  = raw (bandParamId (def, ids::sideGain));
+        p.threshold = raw (bandParamId (def, ids::threshold));
+        p.ratio     = raw (bandParamId (def, ids::ratio));
+        p.attack    = raw (bandParamId (def, ids::attack));
+        p.release   = raw (bandParamId (def, ids::release));
+        p.range     = raw (bandParamId (def, ids::range));
+        p.detect    = raw (bandParamId (def, ids::detect));
+        p.driveSend = raw (bandParamId (def, ids::driveSend));
+    }
+
+    driveParams.on        = raw (ids::driveOn);
+    driveParams.source    = raw (ids::driveSource);
+    driveParams.drive     = raw (ids::driveAmount);
+    driveParams.character = raw (ids::driveCharacter);
+    driveParams.tone      = raw (ids::driveTone);
+    driveParams.focusLow  = raw (ids::driveFocusLow);
+    driveParams.focusHigh = raw (ids::driveFocusHigh);
+    driveParams.mix       = raw (ids::driveMix);
+    driveParams.output    = raw (ids::driveOutput);
+    driveParams.mode      = raw (ids::driveMode);
+    driveParams.blend     = raw (ids::driveBlend);
+    oversampling          = raw (ids::oversampling);
+
+    using OS = juce::dsp::Oversampling<float>;
+    for (size_t i = 0; i < oversamplers.size(); ++i)
+        oversamplers[i] = std::make_unique<OS> (2, i + 1, OS::filterHalfBandFIREquiripple, true, true);
 }
 
 bool SpectraHarmoniqProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -61,6 +100,8 @@ void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerB
         f.prepare (sampleRate, dsp::CutFilter::Type::lowCut);
     for (auto& f : highCuts)
         f.prepare (sampleRate, dsp::CutFilter::Type::highCut);
+    for (auto& d : dynamicEqs)
+        d.prepare (sampleRate);
 
     inputGainSmoothed.reset (sampleRate, rampSeconds);
     outputGainSmoothed.reset (sampleRate, rampSeconds);
@@ -72,11 +113,41 @@ void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerB
     widthSmoothed.setCurrentAndTargetValue (width->load() / 100.0f);
     wetMix.setCurrentAndTargetValue (bypassParam->get() ? 0.0f : 1.0f);
 
-    dryBuffer.setSize (2, juce::jmax (1, samplesPerBlock));
+    const auto maxBlock = juce::jmax (1, samplesPerBlock);
+    dryBuffer.setSize (2, maxBlock);
+    busBuffer.setSize (2, maxBlock);
+
+    driveBus.prepare (sampleRate);
+    int maxLatency = 0;
+    for (auto& os : oversamplers)
+    {
+        os->initProcessing (static_cast<size_t> (maxBlock));
+        os->reset();
+        maxLatency = juce::jmax (maxLatency, juce::roundToInt (os->getLatencyInSamples()));
+    }
+    mainDelay.prepare (maxLatency);
+    dryDelay.prepare (maxLatency);
+    oversamplingIndex = -1;  // force updateLatency() to apply
 
     updateDspFromParameters();
     for (auto& bank : toneBanks)
         bank.snapToTargets();
+    updateLatency();
+}
+
+void SpectraHarmoniqProcessor::updateLatency()
+{
+    const auto index = juce::jlimit (0, 2, juce::roundToInt (oversampling->load()));
+    if (index == oversamplingIndex)
+        return;
+
+    oversamplingIndex = index;
+    const auto latency = index == 0 ? 0 : juce::roundToInt (oversamplers[static_cast<size_t> (index - 1)]->getLatencyInSamples());
+    mainDelay.setDelay (latency);
+    dryDelay.setDelay (latency);
+    if (index > 0)
+        oversamplers[static_cast<size_t> (index - 1)]->reset();
+    setLatencySamples (latency);
 }
 
 void SpectraHarmoniqProcessor::reset()
@@ -87,6 +158,11 @@ void SpectraHarmoniqProcessor::reset()
         f.reset();
     for (auto& f : highCuts)
         f.reset();
+    for (auto& d : dynamicEqs)
+        d.reset();
+    driveBus.reset();
+    for (auto& os : oversamplers)
+        os->reset();
 }
 
 void SpectraHarmoniqProcessor::updateDspFromParameters()
@@ -124,6 +200,51 @@ void SpectraHarmoniqProcessor::updateDspFromParameters()
 
         toneBanks[0].setBand (static_cast<int> (i), mid);
         toneBanks[1].setBand (static_cast<int> (i), side);
+
+        // The send follows the band's mode: a Mid band only feeds the Mid bus, and so on.
+        const auto send = enabled ? p.driveSend->load() / 100.0 : 0.0;
+        toneBanks[0].setSendLevel (static_cast<int> (i), mode == BandMode::side ? 0.0 : send);
+        toneBanks[1].setSendLevel (static_cast<int> (i), mode == BandMode::mid ? 0.0 : send);
+    }
+
+    for (size_t i = 0; i < dynamicBands.size(); ++i)
+    {
+        const auto& p = dynamicParams[i];
+        using D = dsp::DynamicBand;
+        D::Settings d;
+        d.enabled = p.on->load() > 0.5f;
+        d.shape = static_cast<D::Shape> (juce::roundToInt (p.shape->load()));
+        d.mode = static_cast<D::Mode> (juce::roundToInt (p.mode->load()));
+        d.detect = static_cast<D::Detect> (juce::roundToInt (p.detect->load()));
+        d.freqHz = p.freq->load();
+        d.sideFreqHz = p.sideFreq->load();
+        d.gainDb = p.gain->load();
+        d.sideGainDb = p.sideGain->load();
+        d.bandwidthOctaves = p.bandwidth->load();
+        d.thresholdDb = p.threshold->load();
+        d.ratio = p.ratio->load();
+        d.attackMs = p.attack->load();
+        d.releaseMs = p.release->load();
+        d.rangeDb = p.range->load();
+        dynamicEqs[i].setSettings (d);
+        dynamicEqs[i].setSendLevel (p.driveSend->load() / 100.0);
+    }
+
+    {
+        using B = dsp::DriveBus;
+        B::Settings b;
+        b.enabled = driveParams.on->load() > 0.5f;
+        b.source = static_cast<B::Source> (juce::roundToInt (driveParams.source->load()));
+        b.character = static_cast<B::Character> (juce::roundToInt (driveParams.character->load()));
+        b.mode = static_cast<B::Mode> (juce::roundToInt (driveParams.mode->load()));
+        b.blend = static_cast<B::Blend> (juce::roundToInt (driveParams.blend->load()));
+        b.driveDb = driveParams.drive->load();
+        b.toneDb = driveParams.tone->load();
+        b.focusLowHz = driveParams.focusLow->load();
+        b.focusHighHz = driveParams.focusHigh->load();
+        b.mix = driveParams.mix->load() / 100.0;
+        b.outputDb = driveParams.output->load();
+        driveBus.setSettings (b);
     }
 
     const auto lcSlope = static_cast<dsp::CutFilter::Slope> (juce::roundToInt (lowCutSlope->load()));
@@ -152,6 +273,7 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         return;
 
     updateDspFromParameters();
+    updateLatency();
 
     const bool stereo = numChannels == 2;
     const auto chunkSize = dryBuffer.getNumSamples();
@@ -182,18 +304,53 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             }
         }
 
-        lowCuts[0].process (left, n);
-        toneBanks[0].process (left, n);
-        highCuts[0].process (left, n);
+        // Low cut -> parallel tone bank -> dynamic bands (series) -> + drive bus -> high cut
+        const bool busActive = driveBus.isActive();
+        const bool useSends = busActive && driveBus.getSource() == dsp::DriveBus::Source::bandSends;
+        float* busM = busBuffer.getWritePointer (0);
+        float* busS = stereo ? busBuffer.getWritePointer (1) : nullptr;
+        if (useSends)
+            busBuffer.clear (0, n);  // all channels
 
+        lowCuts[0].process (left, n);
+        toneBanks[0].process (left, n, useSends ? busM : nullptr);
         if (stereo)
         {
             lowCuts[1].process (right, n);
-            toneBanks[1].process (right, n);
-            highCuts[1].process (right, n);
+            toneBanks[1].process (right, n, useSends ? busS : nullptr);
         }
 
-        // Width, decode, output gain, and soft bypass against the dry signal.
+        for (auto& d : dynamicEqs)
+            d.process (left, right, n, useSends ? busM : nullptr, useSends ? busS : nullptr);
+
+        if (busActive && ! useSends)
+        {
+            busBuffer.copyFrom (0, 0, left, n);
+            if (stereo)
+                busBuffer.copyFrom (1, 0, right, n);
+        }
+
+        // The main path waits for the oversampled bus so they blend in time.
+        mainDelay.process (0, left, n);
+        if (stereo)
+            mainDelay.process (1, right, n);
+
+        if (busActive)
+        {
+            processDriveBus (busM, busS, n);
+            juce::FloatVectorOperations::add (left, busM, n);
+            if (stereo)
+                juce::FloatVectorOperations::add (right, busS, n);
+        }
+
+        highCuts[0].process (left, n);
+        if (stereo)
+            highCuts[1].process (right, n);
+
+        // Width, decode, output gain, and soft bypass against the (latency-aligned) dry signal.
+        dryDelay.process (0, dryBuffer.getWritePointer (0), n);
+        if (stereo)
+            dryDelay.process (1, dryBuffer.getWritePointer (1), n);
         const float* dryL = dryBuffer.getReadPointer (0);
         const float* dryR = stereo ? dryBuffer.getReadPointer (1) : nullptr;
 
@@ -215,6 +372,29 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             }
         }
     }
+}
+
+void SpectraHarmoniqProcessor::processDriveBus (float* busMid, float* busSide, int numSamples)
+{
+    driveBus.prepareInput (busMid, busSide, numSamples);
+
+    if (oversamplingIndex == 0)
+    {
+        driveBus.saturate (busMid, busSide, numSamples);
+    }
+    else
+    {
+        float* channels[2] = { busMid, busSide };
+        juce::dsp::AudioBlock<float> block (channels, busSide != nullptr ? 2u : 1u, static_cast<size_t> (numSamples));
+        auto& os = *oversamplers[static_cast<size_t> (oversamplingIndex - 1)];
+        auto up = os.processSamplesUp (block);
+        driveBus.saturate (up.getChannelPointer (0),
+                           up.getNumChannels() > 1 ? up.getChannelPointer (1) : nullptr,
+                           static_cast<int> (up.getNumSamples()));
+        os.processSamplesDown (block);
+    }
+
+    driveBus.finishOutput (busMid, busSide, numSamples);
 }
 
 juce::AudioProcessorEditor* SpectraHarmoniqProcessor::createEditor()

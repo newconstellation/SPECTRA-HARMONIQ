@@ -68,21 +68,76 @@ protected:
     SpectraHarmoniqProcessor processor;
 };
 
-TEST_F (ProcessorTest, TransparentAtDefaults)
+TEST_F (ProcessorTest, TransparentAtDefaultsAfterLatency)
 {
     processor.prepareToPlay (fs, blockSize);
-    juce::AudioBuffer<float> buffer (2, blockSize);
+    const auto latency = processor.getLatencySamples();
+    EXPECT_GT (latency, 0);  // 2x oversampling by default
+
     juce::Random rng (3);
+    juce::AudioBuffer<float> input (2, blockSize * 4), output (2, blockSize * 4);
     for (int ch = 0; ch < 2; ++ch)
-        for (int i = 0; i < blockSize; ++i)
-            buffer.setSample (ch, i, rng.nextFloat() * 2.0f - 1.0f);
-    juce::AudioBuffer<float> original (buffer);
+        for (int i = 0; i < input.getNumSamples(); ++i)
+            input.setSample (ch, i, rng.nextFloat() * 2.0f - 1.0f);
+
     juce::MidiBuffer midi;
-    processor.processBlock (buffer, midi);
+    for (int b = 0; b < 4; ++b)
+    {
+        juce::AudioBuffer<float> block (2, blockSize);
+        for (int ch = 0; ch < 2; ++ch)
+            block.copyFrom (ch, 0, input, ch, b * blockSize, blockSize);
+        processor.processBlock (block, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            output.copyFrom (ch, b * blockSize, block, ch, 0, blockSize);
+    }
 
     for (int ch = 0; ch < 2; ++ch)
-        for (int i = 0; i < blockSize; ++i)
-            ASSERT_NEAR (buffer.getSample (ch, i), original.getSample (ch, i), 1.0e-6f);
+        for (int i = 0; i + latency < output.getNumSamples(); ++i)
+            ASSERT_NEAR (output.getSample (ch, i + latency), input.getSample (ch, i), 1.0e-6f);
+}
+
+TEST_F (ProcessorTest, NoLatencyWithoutOversampling)
+{
+    setParam (processor, "os", 0.0f);
+    processor.prepareToPlay (fs, blockSize);
+    EXPECT_EQ (processor.getLatencySamples(), 0);
+}
+
+TEST_F (ProcessorTest, DriveBusStaysTimeAlignedWithMainPath)
+{
+    // Clean bus (no drive, low level) at 100 % mix adds a copy of the signal:
+    // in time, that is +6.02 dB at every frequency. Out of time, it would comb.
+    setParam (processor, "drv_on", 1.0f);
+    setParam (processor, "drv_drive", 0.0f);
+    setParam (processor, "drv_mix", 100.0f);
+    for (auto os : { 0.0f, 1.0f, 2.0f })
+    {
+        setParam (processor, "os", os);
+        for (double f : { 300.0, 5000.0, 15000.0 })
+        {
+            // At 4x, JUCE's integer-latency correction is a fractional all-pass whose
+            // phase drifts near the top of the band: about 0.45 dB short at 15 kHz.
+            const auto tolerance = (os == 2.0f && f > 10000.0) ? 0.6 : 0.25;
+            const auto [mid, side] = measureMidSide (processor, f, 0.02f, 0.01f);
+            EXPECT_NEAR (mid, 6.02, tolerance) << "os " << os << " f " << f;
+            EXPECT_NEAR (side, 6.02, tolerance) << "os " << os << " f " << f;
+        }
+    }
+}
+
+TEST_F (ProcessorTest, MidBandSendOnlyDrivesTheMid)
+{
+    setParam (processor, "drv_on", 1.0f);
+    setParam (processor, "drv_source", 1.0f);  // Band Sends
+    setParam (processor, "drv_drive", 0.0f);
+    setParam (processor, "drv_mix", 100.0f);
+    setParam (processor, "lmid_freq", 1000.0f);
+    setParam (processor, "lmid_mode", 1.0f);  // Mid
+    setParam (processor, "lmid_drive", 100.0f);
+
+    const auto [mid, side] = measureMidSide (processor, 1000.0, 0.02f, 0.01f);
+    EXPECT_NEAR (mid, 6.02, 0.3);   // band centre: the send is a full copy
+    EXPECT_NEAR (side, 0.0, 0.05);
 }
 
 TEST_F (ProcessorTest, MidModeBandLeavesSidesAlone)

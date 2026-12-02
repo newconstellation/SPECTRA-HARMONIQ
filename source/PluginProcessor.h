@@ -2,9 +2,13 @@
 
 #include "Parameters.h"
 #include "dsp/CutFilter.h"
+#include "dsp/DriveBus.h"
+#include "dsp/LatencyDelay.h"
+#include "dsp/DynamicBand.h"
 #include "dsp/ToneBank.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 
 namespace sh
 {
@@ -43,6 +47,9 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    /** Current dynamic gain change in dB (band 0/1, channel 0 = Mid, 1 = Side), for the UI. */
+    float getDynamicGainDb (int band, int channel) const noexcept { return dynamicEqs[static_cast<size_t> (band)].getDynamicGainDb (channel); }
+
 private:
     struct BandParams
     {
@@ -54,11 +61,52 @@ private:
         std::atomic<float>* mode = nullptr;
         std::atomic<float>* sideFreq = nullptr;
         std::atomic<float>* sideGain = nullptr;
+        std::atomic<float>* driveSend = nullptr;
     };
+
+    struct DynamicParams
+    {
+        std::atomic<float>* on = nullptr;
+        std::atomic<float>* shape = nullptr;
+        std::atomic<float>* freq = nullptr;
+        std::atomic<float>* gain = nullptr;
+        std::atomic<float>* bandwidth = nullptr;
+        std::atomic<float>* mode = nullptr;
+        std::atomic<float>* sideFreq = nullptr;
+        std::atomic<float>* sideGain = nullptr;
+        std::atomic<float>* threshold = nullptr;
+        std::atomic<float>* ratio = nullptr;
+        std::atomic<float>* attack = nullptr;
+        std::atomic<float>* release = nullptr;
+        std::atomic<float>* range = nullptr;
+        std::atomic<float>* detect = nullptr;
+        std::atomic<float>* driveSend = nullptr;
+    };
+
+    struct DriveParams
+    {
+        std::atomic<float>* on = nullptr;
+        std::atomic<float>* source = nullptr;
+        std::atomic<float>* drive = nullptr;
+        std::atomic<float>* character = nullptr;
+        std::atomic<float>* tone = nullptr;
+        std::atomic<float>* focusLow = nullptr;
+        std::atomic<float>* focusHigh = nullptr;
+        std::atomic<float>* mix = nullptr;
+        std::atomic<float>* output = nullptr;
+        std::atomic<float>* mode = nullptr;
+        std::atomic<float>* blend = nullptr;
+    };
+
+    void updateLatency();
+    void processDriveBus (float* busMid, float* busSide, int numSamples);
 
     void updateDspFromParameters();
 
     std::array<BandParams, toneBands.size()> bandParams;
+    std::array<DynamicParams, dynamicBands.size()> dynamicParams;
+    DriveParams driveParams;
+    std::atomic<float>* oversampling = nullptr;
     std::atomic<float>* inputGain = nullptr;
     std::atomic<float>* outputGain = nullptr;
     std::atomic<float>* width = nullptr;
@@ -73,10 +121,17 @@ private:
     // Index 0 = Mid, 1 = Side. In mono, only Mid runs.
     std::array<dsp::ToneBank, 2> toneBanks;
     std::array<dsp::CutFilter, 2> lowCuts, highCuts;
+    std::array<dsp::DynamicBand, dynamicBands.size()> dynamicEqs;
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGainSmoothed, outputGainSmoothed;
     juce::SmoothedValue<float> widthSmoothed, wetMix;
-    juce::AudioBuffer<float> dryBuffer;
+    juce::AudioBuffer<float> dryBuffer, busBuffer;
+
+    // Parallel drive bus, oversampled 2x or 4x (index 0 = 2x, 1 = 4x).
+    dsp::DriveBus driveBus;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> oversamplers;
+    int oversamplingIndex = 0;  // 0 = 1x, 1 = 2x, 2 = 4x
+    dsp::LatencyDelay mainDelay, dryDelay;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectraHarmoniqProcessor)
 };
