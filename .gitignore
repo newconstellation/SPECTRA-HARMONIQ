@@ -7,3 +7,5 @@ cmake-build-*/
 .idea/
 __pycache__/
 .venv/
+build-demo/
+demo-output/
