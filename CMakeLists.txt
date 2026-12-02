@@ -121,13 +121,15 @@ if(SH_BUILD_TESTS)
         tests/AnalogSaturatorTests.cpp)
     target_link_libraries(sh_dsp_tests PRIVATE sh_dsp GTest::gtest_main)
     include(GoogleTest)
-    gtest_discover_tests(sh_dsp_tests)
+    # PRE_TEST: list the tests when ctest runs, not at link time. Xcode signs
+    # the test programs after linking, and macOS kills unsigned arm64 binaries.
+    gtest_discover_tests(sh_dsp_tests DISCOVERY_MODE PRE_TEST)
 
     if(SH_BUILD_PLUGIN)
         # Runs the whole processor (Mid/Side routing, bypass, state) without a host.
         add_executable(sh_plugin_tests tests/ProcessorTests.cpp)
         target_link_libraries(sh_plugin_tests PRIVATE SpectraHarmoniq sh_dsp juce::juce_audio_utils juce::juce_dsp GTest::gtest_main)
         target_include_directories(sh_plugin_tests PRIVATE source)
-        gtest_discover_tests(sh_plugin_tests DISCOVERY_TIMEOUT 60)
+        gtest_discover_tests(sh_plugin_tests DISCOVERY_TIMEOUT 60 DISCOVERY_MODE PRE_TEST)
     endif()
 endif()
