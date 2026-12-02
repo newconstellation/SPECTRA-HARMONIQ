@@ -45,6 +45,8 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/au/root" "$WORK/vst3/root" "$WORK/pkgs" "$WORK/au/scripts" "$OUT_DIR"
 cp -R "$AU" "$WORK/au/root/"
 cp -R "$VST3" "$WORK/vst3/root/"
+# Drop extended attributes, so the payload has no "._" AppleDouble files.
+xattr -cr "$WORK/au/root" "$WORK/vst3/root"
 
 if [[ -n "${SH_SIGN_APP:-}" ]]; then
     for b in "$WORK/au/root/$NAME.component" "$WORK/vst3/root/$NAME.vst3"; do
