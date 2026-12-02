@@ -2,6 +2,7 @@
 
 #include "Parameters.h"
 #include "dsp/CutFilter.h"
+#include "dsp/DynamicBand.h"
 #include "dsp/ToneBank.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -43,6 +44,9 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    /** Current dynamic gain change in dB (band 0/1, channel 0 = Mid, 1 = Side), for the UI. */
+    float getDynamicGainDb (int band, int channel) const noexcept { return dynamicEqs[static_cast<size_t> (band)].getDynamicGainDb (channel); }
+
 private:
     struct BandParams
     {
@@ -56,9 +60,28 @@ private:
         std::atomic<float>* sideGain = nullptr;
     };
 
+    struct DynamicParams
+    {
+        std::atomic<float>* on = nullptr;
+        std::atomic<float>* shape = nullptr;
+        std::atomic<float>* freq = nullptr;
+        std::atomic<float>* gain = nullptr;
+        std::atomic<float>* bandwidth = nullptr;
+        std::atomic<float>* mode = nullptr;
+        std::atomic<float>* sideFreq = nullptr;
+        std::atomic<float>* sideGain = nullptr;
+        std::atomic<float>* threshold = nullptr;
+        std::atomic<float>* ratio = nullptr;
+        std::atomic<float>* attack = nullptr;
+        std::atomic<float>* release = nullptr;
+        std::atomic<float>* range = nullptr;
+        std::atomic<float>* detect = nullptr;
+    };
+
     void updateDspFromParameters();
 
     std::array<BandParams, toneBands.size()> bandParams;
+    std::array<DynamicParams, dynamicBands.size()> dynamicParams;
     std::atomic<float>* inputGain = nullptr;
     std::atomic<float>* outputGain = nullptr;
     std::atomic<float>* width = nullptr;
@@ -73,6 +96,7 @@ private:
     // Index 0 = Mid, 1 = Side. In mono, only Mid runs.
     std::array<dsp::ToneBank, 2> toneBanks;
     std::array<dsp::CutFilter, 2> lowCuts, highCuts;
+    std::array<dsp::DynamicBand, dynamicBands.size()> dynamicEqs;
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGainSmoothed, outputGainSmoothed;
     juce::SmoothedValue<float> widthSmoothed, wetMix;

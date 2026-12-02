@@ -15,7 +15,8 @@ option(SH_COPY_PLUGIN "Copy the built plugin into the user plug-in folders" OFF)
 # ---------------------------------------------------------------------------
 add_library(sh_dsp STATIC
     source/dsp/ToneBank.cpp
-    source/dsp/CutFilter.cpp)
+    source/dsp/CutFilter.cpp
+    source/dsp/DynamicBand.cpp)
 target_include_directories(sh_dsp PUBLIC source)
 set_target_properties(sh_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
@@ -96,7 +97,8 @@ if(SH_BUILD_TESTS)
     enable_testing()
     add_executable(sh_dsp_tests
         tests/ToneBankTests.cpp
-        tests/CutFilterTests.cpp)
+        tests/CutFilterTests.cpp
+        tests/DynamicBandTests.cpp)
     target_link_libraries(sh_dsp_tests PRIVATE sh_dsp GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(sh_dsp_tests)
@@ -106,7 +108,6 @@ if(SH_BUILD_TESTS)
         add_executable(sh_plugin_tests tests/ProcessorTests.cpp)
         target_link_libraries(sh_plugin_tests PRIVATE SpectraHarmoniq sh_dsp juce::juce_audio_utils juce::juce_dsp GTest::gtest_main)
         target_include_directories(sh_plugin_tests PRIVATE source)
-        target_compile_definitions(sh_plugin_tests PRIVATE JUCE_STANDALONE_APPLICATION=0)
         gtest_discover_tests(sh_plugin_tests DISCOVERY_TIMEOUT 60)
     endif()
 endif()
