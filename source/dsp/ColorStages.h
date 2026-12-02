@@ -46,6 +46,10 @@ private:
     The pre and post filters are exact inverses (same bilinear mapping), so
     with the drive at its minimum the stage is transparent.
 
+    The saturator is the same AnalogSaturator as the drive bus, without tape's
+    frequency-dependent layers (head bump, self-erasure): here the tilt alone
+    decides which end of the spectrum is driven, and the balance stays put.
+
     Like DriveBus, split into stages so the saturator alone can be oversampled.
 */
 class TiltDrive
@@ -65,10 +69,13 @@ public:
     void setSettings (const Settings& s) noexcept;
     bool isActive() const noexcept { return settings.enabled || mix[0] > 0.0 || mix[1] > 0.0; }
 
+    /** The rate saturate() runs at, as a multiple of the base rate. */
+    void setOversamplingFactor (int factor) noexcept;
+
     /** Stage 1 (base rate): tilt. Stage 2 (any rate): saturate.
         Stage 3 (base rate): inverse tilt and blend with `dry`. */
     void preTilt (int channel, float* data, int numSamples) noexcept;
-    void saturate (float* data, int numSamples) noexcept;
+    void saturate (int channel, float* data, int numSamples) noexcept;
     void postTilt (int channel, float* data, const float* dry, int numSamples) noexcept;
 
 private:
@@ -79,6 +86,7 @@ private:
     double rampStep = 0.0;
     std::array<double, 2> mix { 0.0, 0.0 };
     std::array<OnePole, 2> pre, post;
+    std::array<AnalogSaturator, 2> saturators;
 };
 
 } // namespace sh::dsp

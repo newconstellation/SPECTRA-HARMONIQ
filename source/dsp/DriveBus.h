@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AnalogSaturator.h"
 #include "Svf.h"
 
 #include <array>
@@ -18,6 +19,10 @@ namespace sh::dsp
       1. prepareInput()  at the base rate: source focus, tilt, Stereo/Mid/Side
       2. saturate()      at the oversampled rate (the only non-linear stage)
       3. finishOutput()  at the base rate: DC blocking and the Mix amount
+
+    The saturator is an AnalogSaturator per channel (tape, tube or iron, with
+    their level- and frequency-dependent behaviour). Tape also gets its head
+    bump, a low-frequency lift that grows with the drive, in stage 3.
 
     Blend "Harmonics only" subtracts the clean bus inside saturate(), so only
     what the saturator adds is mixed in, without any level change from the
@@ -49,6 +54,10 @@ public:
     };
 
     void prepare (double sampleRate) noexcept;
+
+    /** The rate saturate() runs at, as a multiple of the base rate. Call when
+        the oversampling changes; it resets the saturators' state. */
+    void setOversamplingFactor (int factor) noexcept;
     void reset() noexcept;
     void setSettings (const Settings& s) noexcept;
     bool isActive() const noexcept { return settings.enabled || mixGain > 0.0; }
@@ -71,6 +80,8 @@ private:
     {
         Svf focusLow, focusHigh;
         OnePole tilt;
+        Svf headBump;
+        AnalogSaturator saturator;
         double dcState = 0.0, dcPrev = 0.0;
     };
 
@@ -79,6 +90,7 @@ private:
     double driveGain = 1.0, targetDriveGain = 1.0;
     double mixGain = 0.0, targetMixGain = 0.0;
     double tiltLow = 1.0, tiltHigh = 1.0;
+    double headBump = 0.0, targetHeadBump = 0.0;
     double dcCoeff = 0.0, rampCoeff = 0.0;
     bool focusLowActive = false, focusHighActive = false;  // off at the range ends, so full range is truly flat
     std::array<Channel, 2> channels;

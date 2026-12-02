@@ -50,7 +50,7 @@ namespace
         const int n = static_cast<int> (x.size());
         t.preTilt (0, x.data(), n);
         if (saturate)
-            t.saturate (x.data(), n);
+            t.saturate (0, x.data(), n);
         t.postTilt (0, x.data(), dry.data(), n);
     }
 }

@@ -18,7 +18,8 @@ add_library(sh_dsp STATIC
     source/dsp/CutFilter.cpp
     source/dsp/DynamicBand.cpp
     source/dsp/DriveBus.cpp
-    source/dsp/ColorStages.cpp)
+    source/dsp/ColorStages.cpp
+    source/dsp/AnalogSaturator.cpp)
 target_include_directories(sh_dsp PUBLIC source)
 set_target_properties(sh_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
@@ -102,7 +103,8 @@ if(SH_BUILD_TESTS)
         tests/CutFilterTests.cpp
         tests/DynamicBandTests.cpp
         tests/DriveBusTests.cpp
-        tests/ColorStagesTests.cpp)
+        tests/ColorStagesTests.cpp
+        tests/AnalogSaturatorTests.cpp)
     target_link_libraries(sh_dsp_tests PRIVATE sh_dsp GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(sh_dsp_tests)
