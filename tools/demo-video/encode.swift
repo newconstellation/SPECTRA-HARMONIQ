@@ -24,7 +24,7 @@ func encodeVideo(to path: String) {
         AVVideoWidthKey: width,
         AVVideoHeightKey: height,
         AVVideoCompressionPropertiesKey: [
-            AVVideoAverageBitRateKey: 14_000_000,
+            AVVideoAverageBitRateKey: Int(ProcessInfo.processInfo.environment["SH_BITRATE"] ?? "") ?? 14_000_000,
             AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
             AVVideoMaxKeyFrameIntervalKey: 60,
         ],
