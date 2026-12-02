@@ -53,8 +53,14 @@ public:
     void reset() noexcept;
     void setSettings (const Settings& s) noexcept;
 
-    /** Processes Mid and Side in place. side may be null (mono). */
-    void process (float* mid, float* side, int numSamples) noexcept;
+    /** Drive bus send level (0..1) of this band's frequency region. */
+    void setSendLevel (double level) noexcept { sendLevel = level; }
+
+    /** Processes Mid and Side in place. side may be null (mono). If the send
+        buffers are not null, the band's core output times the send level is
+        added into them, on the channels the band works on. */
+    void process (float* mid, float* side, int numSamples,
+                  float* sendMid = nullptr, float* sendSide = nullptr) noexcept;
 
     /** Latest dynamic gain change in dB for Mid and Side, for metering. */
     float getDynamicGainDb (int channel) const noexcept { return meter[static_cast<size_t> (channel & 1)].load (std::memory_order_relaxed); }
@@ -81,6 +87,7 @@ private:
     double attackCoeff = 0.0, releaseCoeff = 0.0;
     double paramSmoothing = 0.0;
     double enableMix = 0.0, enableStep = 0.0;
+    double sendLevel = 0.0;
     std::array<Channel, 2> channels;
     std::array<std::atomic<float>, 2> meter { 0.0f, 0.0f };
     bool needsInit = true;

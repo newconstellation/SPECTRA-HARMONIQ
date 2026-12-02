@@ -99,6 +99,10 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             ParameterID { bandParamId (band, ids::sideGain), version }, name + " Side Gain",
             NormalisableRange<float> (band.minGain, band.maxGain, 0.01f), 0.0f, db()));
 
+        group->addChild (std::make_unique<AudioParameterFloat> (
+            ParameterID { bandParamId (band, ids::driveSend), version }, name + " Drive Send",
+            NormalisableRange<float> (0.0f, 100.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("%")));
+
         layout.add (std::move (group));
     }
 
@@ -136,9 +140,41 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             NormalisableRange<float> (-18.0f, 18.0f, 0.01f), -6.0f, db()));
         group->addChild (std::make_unique<AudioParameterChoice> (id (ids::detect), name + " Detect",
             StringArray { "Self", "Opposite (M<>S)" }, 0));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveSend), name + " Drive Send",
+            NormalisableRange<float> (0.0f, 100.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("%")));
 
         layout.add (std::move (group));
     }
+
+    {
+        auto id = [] (const char* s) { return ParameterID { s, version }; };
+        auto group = std::make_unique<AudioProcessorParameterGroup> ("drv", "Parallel Drive", " | ");
+        group->addChild (std::make_unique<AudioParameterBool> (id (ids::driveOn), "Drive On", false));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::driveSource), "Drive Source",
+            StringArray { "Full Range", "Band Sends" }, 0));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveAmount), "Drive",
+            NormalisableRange<float> (0.0f, 24.0f, 0.01f), 6.0f, db()));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::driveCharacter), "Drive Character",
+            StringArray { "Tape", "Tube", "Iron" }, 0));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveTone), "Drive Tone",
+            NormalisableRange<float> (-6.0f, 6.0f, 0.01f), 0.0f, db()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveFocusLow), "Drive Focus Low",
+            freqRange (20.0f, 2000.0f), 20.0f, hz()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveFocusHigh), "Drive Focus High",
+            freqRange (1000.0f, 20000.0f), 20000.0f, hz()));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveMix), "Drive Mix",
+            NormalisableRange<float> (0.0f, 100.0f, 0.1f), 25.0f, AudioParameterFloatAttributes().withLabel ("%")));
+        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveOutput), "Drive Output",
+            NormalisableRange<float> (-12.0f, 12.0f, 0.01f), 0.0f, db()));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::driveMode), "Drive Mode",
+            StringArray { "Stereo", "Mid", "Side" }, 0));
+        group->addChild (std::make_unique<AudioParameterChoice> (id (ids::driveBlend), "Drive Blend",
+            StringArray { "Parallel", "Harmonics Only" }, 0));
+        layout.add (std::move (group));
+    }
+
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::oversampling, version }, "Oversampling",
+        StringArray { "1x", "2x", "4x" }, 1));
 
     return layout;
 }

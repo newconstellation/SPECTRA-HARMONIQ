@@ -15,6 +15,20 @@ namespace ids
     inline constexpr auto outputGain = "out_gain";
     inline constexpr auto width      = "width";
     inline constexpr auto bypass     = "bypass";
+    inline constexpr auto oversampling = "os";
+
+    // Parallel drive bus
+    inline constexpr auto driveOn        = "drv_on";
+    inline constexpr auto driveSource    = "drv_source";
+    inline constexpr auto driveAmount    = "drv_drive";
+    inline constexpr auto driveCharacter = "drv_char";
+    inline constexpr auto driveTone      = "drv_tone";
+    inline constexpr auto driveFocusLow  = "drv_lo";
+    inline constexpr auto driveFocusHigh = "drv_hi";
+    inline constexpr auto driveMix       = "drv_mix";
+    inline constexpr auto driveOutput    = "drv_out";
+    inline constexpr auto driveMode      = "drv_mode";
+    inline constexpr auto driveBlend     = "drv_blend";
 
     inline constexpr auto lowCutOn    = "lc_on";
     inline constexpr auto lowCutFreq  = "lc_freq";
@@ -32,6 +46,7 @@ namespace ids
     inline constexpr auto mode      = "mode";
     inline constexpr auto sideFreq  = "sfreq";
     inline constexpr auto sideGain  = "sgain";
+    inline constexpr auto driveSend = "drive";   // send into the drive bus
 
     // Dynamic band suffixes (prefixes "dyn1", "dyn2")
     inline constexpr auto threshold = "thresh";

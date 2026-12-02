@@ -122,7 +122,7 @@ double DynamicBand::computeDynamicDb (double levelDb) const noexcept
     return std::copysign (std::min (amount, limit), settings.rangeDb);
 }
 
-void DynamicBand::process (float* mid, float* side, int numSamples) noexcept
+void DynamicBand::process (float* mid, float* side, int numSamples, float* sendMid, float* sendSide) noexcept
 {
     needsInit = false;
     const auto targetMix = settings.enabled ? 1.0 : 0.0;
@@ -139,6 +139,8 @@ void DynamicBand::process (float* mid, float* side, int numSamples) noexcept
     const bool opposite = settings.detect == Detect::opposite && hasSide && ! linked;
     const auto output = coreOutput();
     float* data[2] = { mid, side };
+    float* sends[2] = { sendMid, sendSide };
+    const bool channelActive[2] = { settings.mode != Mode::side, settings.mode != Mode::mid };
 
     for (int start = 0; start < numSamples; start += subBlockSize)
     {
@@ -177,6 +179,8 @@ void DynamicBand::process (float* mid, float* side, int numSamples) noexcept
                 const auto gain = c.staticGain * std::exp (dynDb[ch] * dbToNeper);
                 const auto core = c.filter.process (in[ch], output);
                 data[ch][n] = static_cast<float> (in[ch] + enableMix * (gain - 1.0) * core);
+                if (sends[ch] != nullptr && channelActive[ch])
+                    sends[ch][n] += static_cast<float> (enableMix * sendLevel * core);
                 c.lastDynamicDb = dynDb[ch];
             }
         }

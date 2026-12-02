@@ -16,7 +16,8 @@ option(SH_COPY_PLUGIN "Copy the built plugin into the user plug-in folders" OFF)
 add_library(sh_dsp STATIC
     source/dsp/ToneBank.cpp
     source/dsp/CutFilter.cpp
-    source/dsp/DynamicBand.cpp)
+    source/dsp/DynamicBand.cpp
+    source/dsp/DriveBus.cpp)
 target_include_directories(sh_dsp PUBLIC source)
 set_target_properties(sh_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
@@ -98,7 +99,8 @@ if(SH_BUILD_TESTS)
     add_executable(sh_dsp_tests
         tests/ToneBankTests.cpp
         tests/CutFilterTests.cpp
-        tests/DynamicBandTests.cpp)
+        tests/DynamicBandTests.cpp
+        tests/DriveBusTests.cpp)
     target_link_libraries(sh_dsp_tests PRIVATE sh_dsp GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(sh_dsp_tests)

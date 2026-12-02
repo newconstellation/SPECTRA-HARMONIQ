@@ -47,8 +47,12 @@ public:
     /** Sets a band's target. Call before process() each block. */
     void setBand (int index, const BandSettings& settings) noexcept;
 
-    /** Processes one channel in place. */
-    void process (float* samples, int numSamples) noexcept;
+    /** Sets how much of a band's frequency region feeds the drive bus (0..1). */
+    void setSendLevel (int index, double level) noexcept;
+
+    /** Processes one channel in place. If send is not null, each band's core
+        output times its send level is added into it (for the drive bus). */
+    void process (float* samples, int numSamples, float* send = nullptr) noexcept;
 
     /** Snaps all smoothed values to their targets (for tests and state loads). */
     void snapToTargets() noexcept;
@@ -65,6 +69,8 @@ private:
 
         double targetLogFreq = 0.0, currentLogFreq = 0.0;
         double targetGain = 1.0, currentGain = 1.0;  // linear; 1.0 when disabled
+
+        double targetSend = 0.0, currentSend = 0.0;
 
         double boost = 0.0;  // k
         double cut = 0.0;    // c

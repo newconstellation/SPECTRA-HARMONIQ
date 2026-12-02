@@ -72,6 +72,16 @@ void ToneBank::setBand (int index, const BandSettings& s) noexcept
     }
 }
 
+void ToneBank::setSendLevel (int index, double level) noexcept
+{
+    if (index < 0 || index >= numActiveBands)
+        return;
+    auto& band = bands[static_cast<size_t> (index)];
+    band.targetSend = std::clamp (level, 0.0, 1.0);
+    if (needsInit)
+        band.currentSend = band.targetSend;
+}
+
 void ToneBank::snapToTargets() noexcept
 {
     for (int i = 0; i < numActiveBands; ++i)
@@ -79,6 +89,7 @@ void ToneBank::snapToTargets() noexcept
         auto& band = bands[static_cast<size_t> (i)];
         band.currentLogFreq = band.targetLogFreq;
         band.currentGain = band.targetGain;
+        band.currentSend = band.targetSend;
         updateCoefficients (band);
     }
 }
@@ -113,12 +124,16 @@ void ToneBank::advanceSmoothing() noexcept
             band.currentGain += dg * smoothingCoeff;
         }
 
+        band.currentSend += (band.targetSend - band.currentSend) * smoothingCoeff;
+        if (std::abs (band.targetSend - band.currentSend) < snapEpsilon)
+            band.currentSend = band.targetSend;
+
         // Shape and Q changes also land here, so always refresh.
         updateCoefficients (band);
     }
 }
 
-void ToneBank::process (float* samples, int numSamples) noexcept
+void ToneBank::process (float* samples, int numSamples, float* send) noexcept
 {
     needsInit = false;
 
@@ -145,16 +160,21 @@ void ToneBank::process (float* samples, int numSamples) noexcept
 
             const auto y = num / den;
             auto z = y;
+            double sendSum = 0.0;
 
             for (int i = 0; i < numActiveBands; ++i)
             {
                 auto& band = bands[static_cast<size_t> (i)];
                 const auto& f = forms[static_cast<size_t> (i)];
-                z += band.boost * (f.gain * y + f.offset);
+                const auto core = f.gain * y + f.offset;
+                z += band.boost * core;
+                sendSum += band.currentSend * core;
                 band.filter.tick (y);
             }
 
             samples[n] = static_cast<float> (z);
+            if (send != nullptr)
+                send[n] += static_cast<float> (sendSum);
         }
     }
 }
