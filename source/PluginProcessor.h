@@ -93,6 +93,7 @@ private:
         std::atomic<float>* sideFreq = nullptr;
         std::atomic<float>* sideGain = nullptr;
         std::atomic<float>* threshold = nullptr;
+        std::atomic<float>* sideThreshold = nullptr;
         std::atomic<float>* ratio = nullptr;
         std::atomic<float>* attack = nullptr;
         std::atomic<float>* release = nullptr;

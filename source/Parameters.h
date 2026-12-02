@@ -60,6 +60,7 @@ namespace ids
 
     // Dynamic band suffixes (prefixes "dyn1", "dyn2"). They have no drive send.
     inline constexpr auto threshold = "thresh";
+    inline constexpr auto sideThreshold = "sthresh";   // Side half in M/S split
     inline constexpr auto ratio     = "ratio";
     inline constexpr auto attack    = "attack";
     inline constexpr auto release   = "release";

@@ -64,6 +64,7 @@ SpectraHarmoniqProcessor::SpectraHarmoniqProcessor()
         p.sideFreq  = raw (bandParamId (def, ids::sideFreq));
         p.sideGain  = raw (bandParamId (def, ids::sideGain));
         p.threshold = raw (bandParamId (def, ids::threshold));
+        p.sideThreshold = raw (bandParamId (def, ids::sideThreshold));
         p.ratio     = raw (bandParamId (def, ids::ratio));
         p.attack    = raw (bandParamId (def, ids::attack));
         p.release   = raw (bandParamId (def, ids::release));
@@ -266,6 +267,7 @@ void SpectraHarmoniqProcessor::updateDspFromParameters()
         d.sideGainDb = p.sideGain->load();
         d.bandwidthOctaves = p.bandwidth->load();
         d.thresholdDb = p.threshold->load();
+        d.sideThresholdDb = p.sideThreshold->load();
         d.ratio = p.ratio->load();
         d.attackMs = p.attack->load();
         d.releaseMs = p.release->load();
@@ -613,7 +615,22 @@ void SpectraHarmoniqProcessor::setStateInformation (const void* data, int sizeIn
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));  // migrate on stateVersion here later
+        {
+            // Sessions saved before the dynamic bands had a Side threshold:
+            // start the Side threshold where the shared one was.
+            for (const auto& def : dynamicBands)
+            {
+                const auto thresholdId = bandParamId (def, ids::threshold), sideId = bandParamId (def, ids::sideThreshold);
+                if (xml->getChildByAttribute ("id", sideId) == nullptr)
+                    if (auto* shared = xml->getChildByAttribute ("id", thresholdId))
+                    {
+                        auto* param = xml->createNewChildElement ("PARAM");
+                        param->setAttribute ("id", sideId);
+                        param->setAttribute ("value", shared->getDoubleAttribute ("value"));
+                    }
+            }
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 } // namespace sh

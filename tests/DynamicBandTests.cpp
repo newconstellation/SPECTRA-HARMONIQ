@@ -152,6 +152,36 @@ TEST (DynamicBand, OppositeDetectionDucksSideFromMid)
     EXPECT_NEAR (side, -4.0, 0.15);
 }
 
+TEST (DynamicBand, SplitModeHasItsOwnSideThreshold)
+{
+    // Same level on Mid and Side. The Mid threshold is low, so the Mid is cut;
+    // the Side threshold is above the signal, so the Side is left alone.
+    auto s = base();
+    s.mode = DynamicBand::Mode::split;
+    s.thresholdDb = -40.0;
+    s.sideThresholdDb = -6.0;
+    s.ratio = 20.0;
+    s.rangeDb = -6.0;
+    DynamicBand band;
+    setUp (band, s);
+    const auto [m, side] = run (band, 1000, 0.25, 0.25);
+    EXPECT_NEAR (m, -6.0, 0.15);
+    EXPECT_NEAR (side, 0.0, 0.05);
+}
+
+TEST (DynamicBand, SideThresholdOnlyCountsInSplitMode)
+{
+    auto s = base();
+    s.mode = DynamicBand::Mode::side;
+    s.thresholdDb = -40.0;
+    s.sideThresholdDb = -6.0;   // ignored outside split mode
+    s.ratio = 20.0;
+    s.rangeDb = -6.0;
+    DynamicBand band;
+    setUp (band, s);
+    EXPECT_NEAR (run (band, 1000, 0.25, 0.25).second, -6.0, 0.15);
+}
+
 TEST (DynamicBand, StaysFiniteForAnyShape)
 {
     for (auto shape : { DynamicBand::Shape::bell, DynamicBand::Shape::lowShelf, DynamicBand::Shape::highShelf })
