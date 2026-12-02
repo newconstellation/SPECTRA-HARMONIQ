@@ -7,6 +7,7 @@
 #include "dsp/LatencyDelay.h"
 #include "dsp/DynamicBand.h"
 #include "dsp/ToneBank.h"
+#include "PresetManager.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
@@ -51,6 +52,22 @@ public:
     /** Current dynamic gain change in dB (band 0/1, channel 0 = Mid, 1 = Side), for the UI. */
     float getDynamicGainDb (int band, int channel) const noexcept { return dynamicEqs[static_cast<size_t> (band)].getDynamicGainDb (channel); }
 
+    // ---- For the editor (message thread reads, audio thread writes; lock free) ----
+
+    /** Peak since the last call, linear, for channel 0/1 of the input or output. */
+    float takeInputPeak (int channel) noexcept  { return inputPeaks[static_cast<size_t> (channel & 1)].exchange (0.0f); }
+    float takeOutputPeak (int channel) noexcept { return outputPeaks[static_cast<size_t> (channel & 1)].exchange (0.0f); }
+
+    /** Output samples (mono sum) for the spectrum analyzer. Returns how many were read. */
+    int readAnalyzer (float* dest, int maxSamples) noexcept;
+
+    /** Solo one tone band (0..5) to hear only its region, or -1 for none.
+        A monitoring aid: not a parameter, not saved, not automatable. */
+    void setSoloBand (int band) noexcept { soloBand.store (band); }
+    int getSoloBand() const noexcept { return soloBand.load(); }
+
+    PresetManager presets { apvts };
+
 private:
     struct BandParams
     {
@@ -81,7 +98,6 @@ private:
         std::atomic<float>* release = nullptr;
         std::atomic<float>* range = nullptr;
         std::atomic<float>* detect = nullptr;
-        std::atomic<float>* driveSend = nullptr;
     };
 
     struct DriveParams
@@ -154,6 +170,19 @@ private:
 
     // Latency: the drive bus and the tilt drive each add one oversampler's latency.
     dsp::LatencyDelay mainDelay, tiltDryDelay, dryDelay;
+
+    void processSolo (int band, float* left, float* right, const float* dryL, const float* dryR, int numSamples) noexcept;
+    void pushAnalyzer (const float* left, const float* right, int numSamples) noexcept;
+
+    std::array<std::atomic<float>, 2> inputPeaks {}, outputPeaks {};
+    std::atomic<int> soloBand { -1 };
+    std::array<dsp::Svf, 2> soloFilters;
+    int lastSolo = -1;
+    double currentSampleRate = 48000.0;
+
+    static constexpr int analyzerSize = 16384;
+    juce::AbstractFifo analyzerFifo { analyzerSize };
+    std::array<float, analyzerSize> analyzerData {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SpectraHarmoniqProcessor)
 };

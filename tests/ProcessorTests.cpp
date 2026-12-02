@@ -218,3 +218,80 @@ TEST_F (ProcessorTest, StateRoundTrips)
     EXPECT_NEAR (other.apvts.getRawParameterValue ("air_gain")->load(), 4.5f, 1e-4f);
     EXPECT_NEAR (other.apvts.getRawParameterValue ("sub_mode")->load(), 2.0f, 1e-4f);
 }
+
+TEST_F (ProcessorTest, DynamicBandsHaveNoDriveSend)
+{
+    EXPECT_EQ (processor.apvts.getParameter ("dyn1_drive"), nullptr);
+    EXPECT_EQ (processor.apvts.getParameter ("dyn2_drive"), nullptr);
+    EXPECT_NE (processor.apvts.getParameter ("dyn1_bw"), nullptr);  // the dynamic bell's width (Q)
+}
+
+TEST_F (ProcessorTest, FactoryPresetsLoadAndTrackEdits)
+{
+    auto& presets = processor.presets;
+    for (const auto& p : presets.getPresets())
+    {
+        if (p.user)
+            continue;
+        presets.load (p);
+        EXPECT_EQ (presets.getCurrentName(), p.name);
+        EXPECT_FALSE (presets.isModified()) << p.name;
+    }
+
+    presets.load (presets.getPresets().front());  // Open Air Lift
+    EXPECT_NEAR (processor.apvts.getRawParameterValue ("sub_gain")->load(), 1.5f, 1e-3f);
+    setParam (processor, "sub_gain", 3.0f);
+    EXPECT_TRUE (presets.isModified());
+}
+
+TEST_F (ProcessorTest, ABKeepsTwoSettings)
+{
+    auto& presets = processor.presets;
+    setParam (processor, "low_gain", 2.0f);
+    presets.switchToSlot (1);                       // B starts as a copy of A
+    EXPECT_NEAR (processor.apvts.getRawParameterValue ("low_gain")->load(), 2.0f, 1e-3f);
+    setParam (processor, "low_gain", -4.0f);
+    presets.switchToSlot (0);
+    EXPECT_NEAR (processor.apvts.getRawParameterValue ("low_gain")->load(), 2.0f, 1e-3f);
+    presets.switchToSlot (1);
+    EXPECT_NEAR (processor.apvts.getRawParameterValue ("low_gain")->load(), -4.0f, 1e-3f);
+
+    // Session settings are not part of a preset or an A/B slot.
+    setParam (processor, "os", 2.0f);
+    presets.switchToSlot (0);
+    EXPECT_NEAR (processor.apvts.getRawParameterValue ("os")->load(), 2.0f, 1e-3f);
+}
+
+TEST_F (ProcessorTest, SoloPlaysOnlyTheBandsRegion)
+{
+    setParam (processor, "os", 0.0f);
+    processor.setSoloBand (3);   // High Mid, around 2.5 kHz
+    const auto inBand = measureMidSide (processor, 2500.0, 1.0f, 1.0f).first;
+    const auto outOfBand = measureMidSide (processor, 100.0, 1.0f, 1.0f).first;
+    EXPECT_NEAR (inBand, 0.0, 0.5);
+    EXPECT_LT (outOfBand, -20.0);
+    processor.setSoloBand (-1);
+    EXPECT_NEAR (measureMidSide (processor, 100.0, 1.0f, 1.0f).first, 0.0, 0.1);
+}
+
+TEST_F (ProcessorTest, EditorOpensAndRenders)
+{
+    processor.prepareToPlay (fs, blockSize);
+    for (auto& preset : processor.presets.getPresets())
+        if (preset.name == "Open Air Lift")
+            processor.presets.load (preset);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    ASSERT_NE (editor, nullptr);
+    editor->setSize (1280, 866);
+    auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+    EXPECT_EQ (image.getWidth(), 1280);
+
+    // Set SH_SNAPSHOT=/path/to/file.png to look at the result.
+    if (auto path = juce::SystemStats::getEnvironmentVariable ("SH_SNAPSHOT", {}); path.isNotEmpty())
+    {
+        juce::File file (path);
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        juce::PNGImageFormat().writeImageToStream (image, out);
+    }
+}

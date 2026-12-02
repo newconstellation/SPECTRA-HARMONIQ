@@ -140,8 +140,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             NormalisableRange<float> (-18.0f, 18.0f, 0.01f), -6.0f, db()));
         group->addChild (std::make_unique<AudioParameterChoice> (id (ids::detect), name + " Detect",
             StringArray { "Self", "Opposite (M<>S)" }, 0));
-        group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveSend), name + " Drive Send",
-            NormalisableRange<float> (0.0f, 100.0f, 0.1f), 0.0f, AudioParameterFloatAttributes().withLabel ("%")));
+        // No drive send on the dynamic bands: the drive bus is fed by the tone bands only.
 
         layout.add (std::move (group));
     }

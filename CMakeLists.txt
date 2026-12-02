@@ -66,7 +66,20 @@ if(SH_BUILD_PLUGIN)
     target_sources(SpectraHarmoniq PRIVATE
         source/PluginProcessor.cpp
         source/PluginEditor.cpp
-        source/Parameters.cpp)
+        source/Parameters.cpp
+        source/PresetManager.cpp
+        source/ui/Theme.cpp
+        source/ui/Controls.cpp
+        source/ui/Displays.cpp)
+
+    # Fonts from the mockup, under the SIL Open Font License (resources/fonts/OFL-*.txt).
+    juce_add_binary_data(sh_assets SOURCES
+        resources/fonts/Michroma-Regular.ttf
+        resources/fonts/BarlowSemiCondensed-SemiBold.ttf
+        resources/fonts/BarlowSemiCondensed-Bold.ttf
+        resources/fonts/IBMPlexMono-Regular.ttf
+        resources/fonts/IBMPlexMono-Medium.ttf)
+    set_target_properties(sh_assets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     target_compile_definitions(SpectraHarmoniq PUBLIC
         JUCE_WEB_BROWSER=0
@@ -77,6 +90,7 @@ if(SH_BUILD_PLUGIN)
     target_link_libraries(SpectraHarmoniq
         PRIVATE
             sh_dsp
+            sh_assets
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC

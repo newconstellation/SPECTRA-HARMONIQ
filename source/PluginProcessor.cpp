@@ -8,6 +8,13 @@ namespace
 {
     constexpr double rampSeconds = 0.02;
     constexpr int stateVersion = 1;
+
+    /** Raises a peak hold the UI resets with exchange(0). */
+    void storePeak (std::atomic<float>& peak, float value) noexcept
+    {
+        auto current = peak.load (std::memory_order_relaxed);
+        while (value > current && ! peak.compare_exchange_weak (current, value, std::memory_order_relaxed)) {}
+    }
 }
 
 SpectraHarmoniqProcessor::SpectraHarmoniqProcessor()
@@ -62,7 +69,6 @@ SpectraHarmoniqProcessor::SpectraHarmoniqProcessor()
         p.release   = raw (bandParamId (def, ids::release));
         p.range     = raw (bandParamId (def, ids::range));
         p.detect    = raw (bandParamId (def, ids::detect));
-        p.driveSend = raw (bandParamId (def, ids::driveSend));
     }
 
     driveParams.on        = raw (ids::driveOn);
@@ -105,6 +111,11 @@ bool SpectraHarmoniqProcessor::isBusesLayoutSupported (const BusesLayout& layout
 
 void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    currentSampleRate = sampleRate;
+    for (auto& f : soloFilters)
+        f.reset();
+    lastSolo = -1;
+
     for (auto& bank : toneBanks)
         bank.prepare (sampleRate, static_cast<int> (toneBands.size()));
 
@@ -260,7 +271,6 @@ void SpectraHarmoniqProcessor::updateDspFromParameters()
         d.releaseMs = p.release->load();
         d.rangeDb = p.range->load();
         dynamicEqs[i].setSettings (d);
-        dynamicEqs[i].setSendLevel (p.driveSend->load() / 100.0);
     }
 
     {
@@ -327,13 +337,20 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             dryBuffer.copyFrom (ch, 0, buffer, ch, start, n);
 
         // Input gain, input transformer (L/R), then encode to Mid/Side in place (left = Mid, right = Side).
+        float inPeakL = 0.0f, inPeakR = 0.0f;
         for (int i = 0; i < n; ++i)
         {
             const auto g = inputGainSmoothed.getNextValue();
             left[i] *= g;
+            inPeakL = juce::jmax (inPeakL, std::abs (left[i]));
             if (stereo)
+            {
                 right[i] *= g;
+                inPeakR = juce::jmax (inPeakR, std::abs (right[i]));
+            }
         }
+        storePeak (inputPeaks[0], inPeakL);
+        storePeak (inputPeaks[1], stereo ? inPeakR : inPeakL);
 
         transformer.process (0, left, n);
         if (stereo)
@@ -366,7 +383,7 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
 
         for (auto& d : dynamicEqs)
-            d.process (left, right, n, useSends ? busM : nullptr, useSends ? busS : nullptr);
+            d.process (left, right, n, nullptr, nullptr);
 
         if (busActive && ! useSends)
         {
@@ -420,7 +437,99 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             if (stereo)
                 right[i] = wet * right[i] * out + (1.0f - wet) * dryR[i];
         }
+
+        const auto solo = soloBand.load();
+        if (solo >= 0 && solo < static_cast<int> (toneBands.size()) && ! bypassParam->get())
+            processSolo (solo, left, right, dryL, dryR, n);
+        else
+            lastSolo = -1;
+
+        float outPeakL = 0.0f, outPeakR = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            outPeakL = juce::jmax (outPeakL, std::abs (left[i]));
+            if (stereo)
+                outPeakR = juce::jmax (outPeakR, std::abs (right[i]));
+        }
+        storePeak (outputPeaks[0], outPeakL);
+        storePeak (outputPeaks[1], stereo ? outPeakR : outPeakL);
+        pushAnalyzer (left, right, n);
     }
+}
+
+void SpectraHarmoniqProcessor::processSolo (int band, float* left, float* right,
+                                            const float* dryL, const float* dryR, int numSamples) noexcept
+{
+    // Monitor: the band's own filter core on the (latency-aligned) input, in the
+    // band's part of the image. Boost or cut, you hear the region it works on.
+    const auto& def = toneBands[static_cast<size_t> (band)];
+    const auto& p = bandParams[static_cast<size_t> (band)];
+    const auto mode = static_cast<BandMode> (juce::roundToInt (p.mode->load()));
+
+    auto output = dsp::Svf::Output::bandPassUnityPeak;
+    double q = dsp::ToneBank::bandwidthToQ (p.bandwidth != nullptr ? p.bandwidth->load() : 1.0);
+    if (def.shapeChoice == BandShapeChoice::highShelfOnly)
+    {
+        output = dsp::Svf::Output::highPass;
+        q = 0.7071067811865476;
+    }
+    else if (def.shapeChoice == BandShapeChoice::lowShelfOrBell && p.shape->load() < 0.5f)
+    {
+        output = dsp::Svf::Output::lowPass;
+        q = 0.7071067811865476;
+    }
+
+    if (band != lastSolo)
+    {
+        for (auto& f : soloFilters)
+            f.reset();
+        lastSolo = band;
+    }
+
+    const auto midFreq = static_cast<double> (p.freq->load());
+    const auto sideFreq = mode == BandMode::split ? static_cast<double> (p.sideFreq->load()) : midFreq;
+    soloFilters[0].setCoefficients (midFreq, q, currentSampleRate);
+    soloFilters[1].setCoefficients (sideFreq, q, currentSampleRate);
+    const auto midOn = mode != BandMode::side ? 1.0 : 0.0;
+    const auto sideOn = mode != BandMode::mid ? 1.0 : 0.0;
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (right == nullptr)
+        {
+            left[i] = static_cast<float> (soloFilters[0].process (dryL[i], output));
+            continue;
+        }
+        const auto m = 0.5 * (dryL[i] + dryR[i]), s = 0.5 * (dryL[i] - dryR[i]);
+        const auto fm = midOn * soloFilters[0].process (m, output);
+        const auto fs = sideOn * soloFilters[1].process (s, output);
+        left[i] = static_cast<float> (fm + fs);
+        right[i] = static_cast<float> (fm - fs);
+    }
+}
+
+void SpectraHarmoniqProcessor::pushAnalyzer (const float* left, const float* right, int numSamples) noexcept
+{
+    // Drop samples when the editor isn't reading: the FIFO never blocks or allocates.
+    const auto scope = analyzerFifo.write (juce::jmin (numSamples, analyzerFifo.getFreeSpace()));
+    auto write = [&] (int start, int size, int offset)
+    {
+        for (int i = 0; i < size; ++i)
+        {
+            const auto s = offset + i;
+            analyzerData[static_cast<size_t> (start + i)] = right != nullptr ? 0.5f * (left[s] + right[s]) : left[s];
+        }
+    };
+    write (scope.startIndex1, scope.blockSize1, 0);
+    write (scope.startIndex2, scope.blockSize2, scope.blockSize1);
+}
+
+int SpectraHarmoniqProcessor::readAnalyzer (float* dest, int maxSamples) noexcept
+{
+    const auto scope = analyzerFifo.read (juce::jmin (maxSamples, analyzerFifo.getNumReady()));
+    std::copy_n (analyzerData.data() + scope.startIndex1, scope.blockSize1, dest);
+    std::copy_n (analyzerData.data() + scope.startIndex2, scope.blockSize2, dest + scope.blockSize1);
+    return scope.blockSize1 + scope.blockSize2;
 }
 
 void SpectraHarmoniqProcessor::processTiltDrive (float* left, float* right, int numSamples)
