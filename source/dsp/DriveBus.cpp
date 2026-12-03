@@ -28,7 +28,11 @@ double DriveBus::shape (double x, Character character) noexcept
 void DriveBus::setOversamplingFactor (int factor) noexcept
 {
     for (auto& c : channels)
+    {
         c.saturator.prepare (fs * std::max (factor, 1));
+        c.clean.reset();
+        c.pad.setOversamplingFactor (factor);
+    }
 }
 
 void DriveBus::prepare (double sampleRate) noexcept
@@ -58,6 +62,8 @@ void DriveBus::reset() noexcept
         c.tilt.reset();
         c.headBump.reset();
         c.saturator.reset();
+        c.clean.reset();
+        c.pad.reset();
         c.dcState = c.dcPrev = 0.0;
     }
 }
@@ -145,11 +151,14 @@ void DriveBus::saturate (float* mid, float* side, int numSamples) noexcept
             continue;
 
         auto& sat = channels[ch].saturator;
+        auto& clean = channels[ch].clean;
+        auto& pad = channels[ch].pad;
         auto g = start;
         for (int n = 0; n < numSamples; ++n, g += inc)
         {
             const auto x = static_cast<double> (d[n]);
-            d[n] = static_cast<float> (sat.process (g * x, character) / g - harmonicsOnly * x);
+            const auto cleanX = clean.process (x);
+            d[n] = static_cast<float> (pad.process (sat.process (g * x, character) / g - harmonicsOnly * cleanX));
         }
     }
 }

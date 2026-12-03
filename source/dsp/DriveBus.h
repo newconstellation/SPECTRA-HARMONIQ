@@ -82,6 +82,8 @@ private:
         OnePole tilt;
         Svf headBump;
         AnalogSaturator saturator;
+        AnalogSaturator::HalfSampleDelay clean;   // "Harmonics only" subtracts the clean bus, in step with the saturator
+        AnalogSaturator::LatencyPad pad;          // whole base-rate samples of latency, to line up with the main path
         double dcState = 0.0, dcPrev = 0.0;
     };
 

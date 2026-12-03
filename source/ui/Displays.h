@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "../dsp/CutFilter.h"
 #include "../dsp/ToneBank.h"
 
 #include <array>
@@ -74,19 +75,22 @@ private:
     /** Every band's settings, read once, for drawing the curves. */
     struct Response
     {
+        // Each band's core filter, set up exactly as the DSP runs it at the
+        // current sample rate, so the curve is the digital response you hear.
         struct Band
         {
-            dsp::ToneBank::Shape shape = dsp::ToneBank::Shape::bell;
             bool dynamic = false;
-            double q = 1.0;
             std::array<bool, 2> active { false, false };   // Mid, Side
-            std::array<double, 2> f0 { 1000.0, 1000.0 }, gain { 1.0, 1.0 };
+            std::array<double, 2> gain { 1.0, 1.0 };
+            std::array<dsp::Svf, 2> core {};
+            std::array<dsp::Svf::Output, 2> output { dsp::Svf::Output::mixed, dsp::Svf::Output::mixed };
         };
         std::array<Band, 8> bands {};
         int numBands = 0;
+        double sampleRate = 48000.0;
         bool lowCut = false, highCut = false;
         double lowCutFreq = 20.0, highCutFreq = 20000.0;
-        int lowCutOrder = 2, highCutOrder = 2;
+        dsp::CutFilter::Slope lowCutSlope = dsp::CutFilter::Slope::db12, highCutSlope = dsp::CutFilter::Slope::db12;
 
         double db (int channel, double hz) const;
     };

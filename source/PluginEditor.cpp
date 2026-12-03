@@ -386,6 +386,26 @@ void Panel::addSwitch (const char* rawId, juce::Rectangle<float> bounds, int cou
             s->setTooltip ("Hear only this band's region (monitoring, not saved)");
             break;
     }
+
+    if (id == ids::oversampling)
+    {
+        // Listening test: compare the two oversampling filter designs.
+        s->setTooltip ("Right-click: oversampling filter (listening test, not saved)");
+        s->onRightClick = [this, s]
+        {
+            const auto current = processor.getOversamplingFilter();
+            juce::PopupMenu menu;
+            menu.addSectionHeader ("Oversampling filter (listening test)");
+            menu.addItem (1, "Max quality FIR (default)", true, current == 0);
+            menu.addItem (2, "Standard FIR (lighter, less latency)", true, current == 1);
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (s),
+                                [safe = juce::Component::SafePointer<Panel> (this)] (int result)
+                                {
+                                    if (safe != nullptr && result > 0)
+                                        safe->processor.setOversamplingFilter (result - 1);
+                                });
+        };
+    }
 }
 
 void Panel::tick()

@@ -90,9 +90,17 @@ TEST (AnalogSaturator, TapeHysteresisLagsOnReversals)
 TEST (AnalogSaturator, TapeCompressesHighsAsLevelRises)
 {
     // Gain change from quiet to loud, at 1 kHz and at 12 kHz: the highs
-    // lose more (self-erasure).
-    auto squash = [] (double f) { return toneDb (run (Character::tape, f, 1.0), f, 24000) - toneDb (run (Character::tape, f, 0.01), f, 24000) - 40.0; };
-    EXPECT_LT (squash (12000.0), squash (1000.0) - 2.0);
+    // lose more (self-erasure). Run at 96 kHz, the rate the saturator sees
+    // at the default 2x oversampling. The anti-aliasing (ADAA) smooths what
+    // the curve does at the very top, so 12 kHz compresses about 0.4 dB less
+    // than before it: 1.5 dB more than 1 kHz rather than 2 dB.
+    constexpr double rate = 2.0 * fs;
+    auto squash = [] (double f)
+    {
+        return toneDb (run (Character::tape, f, 1.0, rate), f, 48000, rate)
+             - toneDb (run (Character::tape, f, 0.01, rate), f, 48000, rate) - 40.0;
+    };
+    EXPECT_LT (squash (12000.0), squash (1000.0) - 1.5);
 }
 
 TEST (AnalogSaturator, TapeStaysOddHarmonicOnly)
@@ -127,9 +135,15 @@ TEST (AnalogSaturator, TubeSagsAfterLoudPassagesAndRecovers)
     s.prepare (fs);
     auto probeGain = [&] (int samples, double amp)
     {
+        // Each probe restarts the sine, a jump the anti-aliasing (one sample
+        // of memory) answers with a few samples of transient: skip those.
         double peak = 0.0;
         for (int i = 0; i < samples; ++i)
-            peak = std::max (peak, std::abs (s.process (amp * std::sin (2.0 * std::numbers::pi * 1000.0 * i / fs), Character::tube)));
+        {
+            const auto y = std::abs (s.process (amp * std::sin (2.0 * std::numbers::pi * 1000.0 * i / fs), Character::tube));
+            if (i >= 16)
+                peak = std::max (peak, y);
+        }
         return peak / amp;
     };
     const auto before = probeGain (4800, 0.05);
@@ -199,4 +213,37 @@ TEST (DriveBus, TapeHeadBumpGrowsWithDrive)
     EXPECT_NEAR (flat, 0.0, 0.1);
     EXPECT_GT (lift (18.0) - flat, 1.5);
     EXPECT_LT (lift (18.0) - flat, 2.5);
+}
+
+TEST (AnalogSaturator, AntiAliasingLowersAliases)
+{
+    // A loud 7 kHz tone at 48 kHz: its 5th harmonic (35 kHz) folds to 13 kHz
+    // and its 7th (49 kHz) to 1 kHz. With ADAA those land well below what the
+    // bare curve produces.
+    for (const auto c : { Character::tape, Character::tube, Character::iron })
+    {
+        const auto y = run (c, 7000.0, 2.0);
+        std::vector<double> bare (y.size());
+        for (size_t i = 0; i < bare.size(); ++i)
+            bare[i] = AnalogSaturator::shape (2.0 * std::sin (2.0 * std::numbers::pi * 7000.0 * static_cast<double> (i) / fs), c);
+        EXPECT_LT (toneDb (y, 13000, 24000), toneDb (bare, 13000, 24000) - 9.0) << static_cast<int> (c);
+        EXPECT_LT (toneDb (y, 1000, 24000), toneDb (bare, 1000, 24000) - 9.0) << static_cast<int> (c);
+    }
+}
+
+TEST (AnalogSaturator, SmallSignalsStayFlatToTheTop)
+{
+    // The clean part goes through an allpass, not ADAA's averaging: no
+    // top-end loss at low level, even at 1x.
+    for (const auto c : { Character::tape, Character::tube, Character::iron })
+        for (const auto f : { 1000.0, 15000.0, 20000.0 })
+            EXPECT_NEAR (toneDb (run (c, f, 0.001), f, 24000), 20.0 * std::log10 (0.001), 0.05) << static_cast<int> (c) << " at " << f;
+}
+
+TEST (AnalogSaturator, FastTanhIsAccurate)
+{
+    double worst = 0.0;
+    for (double x = -12.0; x <= 12.0; x += 0.0007)
+        worst = std::max (worst, std::abs (AnalogSaturator::fastTanh (x) - std::tanh (x)));
+    EXPECT_LT (worst, 1.0e-6);
 }

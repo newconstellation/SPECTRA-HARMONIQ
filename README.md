@@ -30,7 +30,9 @@ packaging/build_installer.sh
 Builds a universal (Apple silicon + Intel) Release and writes
 `dist/SPECTRA-HARMONIQ-<version>-macOS.pkg`, which installs the AU and VST3
 into `/Library/Audio/Plug-Ins/`. The version comes from `project()` in
-`CMakeLists.txt`.
+`CMakeLists.txt`. Raise it (at least the last number) for every build you
+install for testing: macOS and DAWs cache Audio Units by version, and can keep
+loading an older copy otherwise.
 
 Signing and notarization are optional, through environment variables:
 

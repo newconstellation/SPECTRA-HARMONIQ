@@ -22,6 +22,25 @@ double ToneBank::bandwidthToQ (double octaves) noexcept
     return std::sqrt (p) / (p - 1.0);
 }
 
+Svf::Output ToneBank::designCore (Shape shape, double freqHz, double q, double linearGain,
+                                 double sampleRate, Svf& core) noexcept
+{
+    const auto f = std::max (freqHz, 1.0);
+    switch (shape)
+    {
+        case Shape::lowShelf:
+            core.setCoefficients (f, shelfQ, sampleRate);
+            return Svf::Output::lowPass;
+        case Shape::bell:
+            core.setFromBiquad (matched::core (matched::Core::bandPass, f, q, linearGain, sampleRate));
+            return Svf::Output::mixed;
+        case Shape::highShelf:
+            core.setFromBiquad (matched::core (matched::Core::highPass, f, shelfQ, linearGain, sampleRate));
+            return Svf::Output::mixed;
+    }
+    return Svf::Output::mixed;
+}
+
 void ToneBank::prepare (double sampleRate, int numBands) noexcept
 {
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
@@ -29,7 +48,7 @@ void ToneBank::prepare (double sampleRate, int numBands) noexcept
     smoothingCoeff = 1.0 - std::exp (-static_cast<double> (subBlockSize) / (smoothingTimeSeconds * fs));
     needsInit = true;
     for (auto& band : bands)
-        band.coeffLogFreq = band.coeffQ = std::numeric_limits<double>::quiet_NaN();  // the sample rate may have changed
+        band.coeffLogFreq = band.coeffQ = band.coeffGain = std::numeric_limits<double>::quiet_NaN();  // the sample rate may have changed
     reset();
 }
 
@@ -50,7 +69,7 @@ void ToneBank::setBand (int index, const BandSettings& s) noexcept
     switch (s.shape)
     {
         case Shape::bell:
-            band.output = Svf::Output::bandPassUnityPeak;
+            band.output = Svf::Output::mixed;
             band.q = bandwidthToQ (s.bandwidthOctaves);
             break;
         case Shape::lowShelf:
@@ -58,7 +77,7 @@ void ToneBank::setBand (int index, const BandSettings& s) noexcept
             band.q = shelfQ;
             break;
         case Shape::highShelf:
-            band.output = Svf::Output::highPass;
+            band.output = Svf::Output::mixed;
             band.q = shelfQ;
             break;
     }
@@ -108,13 +127,18 @@ void ToneBank::snapToTargets() noexcept
 
 void ToneBank::updateCoefficients (Band& band) noexcept
 {
-    // Most of the time a band is still: same frequency and Q as last time
-    // gives the same coefficients, so skip the exp() and tan().
-    if (band.currentLogFreq != band.coeffLogFreq || band.q != band.coeffQ)
+    // Most of the time a band is still: same shape, frequency, Q (and gain,
+    // for the matched cores) as last time gives the same coefficients.
+    const bool matchedCore = band.shape != Shape::lowShelf;
+    const auto designGain = matchedCore ? band.currentGain : 0.0;
+    if (band.currentLogFreq != band.coeffLogFreq || band.q != band.coeffQ
+        || band.shape != band.coeffShape || designGain != band.coeffGain)
     {
-        band.filter.setCoefficients (std::exp (band.currentLogFreq), band.q, fs);
+        designCore (band.shape, std::exp (band.currentLogFreq), band.q, band.currentGain, fs, band.filter);
         band.coeffLogFreq = band.currentLogFreq;
         band.coeffQ = band.q;
+        band.coeffShape = band.shape;
+        band.coeffGain = designGain;
     }
     band.boost = std::max (band.currentGain - 1.0, 0.0);
     band.cut   = std::max (1.0 / band.currentGain - 1.0, 0.0);

@@ -96,11 +96,14 @@ TEST_F (ProcessorTest, TransparentAtDefaultsAfterLatency)
             ASSERT_NEAR (output.getSample (ch, i + latency), input.getSample (ch, i), 1.0e-6f);
 }
 
-TEST_F (ProcessorTest, NoLatencyWithoutOversampling)
+TEST_F (ProcessorTest, SmallFixedLatencyWithoutOversampling)
 {
+    // At 1x only the saturators' anti-aliasing adds latency: half a sample,
+    // padded to two so the parallel paths line up, for each of the two drive
+    // stages in series.
     setParam (processor, "os", 0.0f);
     processor.prepareToPlay (fs, blockSize);
-    EXPECT_EQ (processor.getLatencySamples(), 0);
+    EXPECT_EQ (processor.getLatencySamples(), 4);
 }
 
 TEST_F (ProcessorTest, DriveBusStaysTimeAlignedWithMainPath)
