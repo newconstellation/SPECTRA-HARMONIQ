@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "../dsp/ToneBank.h"
+
 #include <array>
 #include <optional>
 #include <functional>
@@ -68,6 +70,27 @@ public:
 
 private:
     struct Node { int band; bool side; juce::Point<float> pos; };   // band 0-5 tone, 6-7 dynamic
+
+    /** Every band's settings, read once, for drawing the curves. */
+    struct Response
+    {
+        struct Band
+        {
+            dsp::ToneBank::Shape shape = dsp::ToneBank::Shape::bell;
+            bool dynamic = false;
+            double q = 1.0;
+            std::array<bool, 2> active { false, false };   // Mid, Side
+            std::array<double, 2> f0 { 1000.0, 1000.0 }, gain { 1.0, 1.0 };
+        };
+        std::array<Band, 8> bands {};
+        int numBands = 0;
+        bool lowCut = false, highCut = false;
+        double lowCutFreq = 20.0, highCutFreq = 20000.0;
+        int lowCutOrder = 2, highCutOrder = 2;
+
+        double db (int channel, double hz) const;
+    };
+    Response snapshot() const;
 
     static bool isDynamic (int band) { return band >= 6; }
     static juce::String prefixOf (int band);

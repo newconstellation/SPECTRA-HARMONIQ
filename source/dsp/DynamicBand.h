@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <limits>
 
 namespace sh::dsp
 {
@@ -74,17 +75,27 @@ private:
         double currentLogFreq = 0.0;
         double staticGain = 1.0;  // linear, smoothed
         double lastDynamicDb = 0.0;
+
+        // Targets, worked out once per block in setSettings().
+        double targetLogFreq = 0.0, targetGain = 1.0;
+
+        // What the filter coefficients were last computed from (NaN = not yet).
+        double coeffLogFreq = std::numeric_limits<double>::quiet_NaN();
+        double coeffQ = std::numeric_limits<double>::quiet_NaN();
     };
 
     void updateFilters() noexcept;
     double detectorLevel (Channel& c, double input) noexcept;
     double computeDynamicDb (double levelDb, double thresholdDb) const noexcept;
+    double dynamicDb (const Channel& c, double thresholdDb, double thresholdLinear) const noexcept;
     void followEnvelope (Channel& c, double level) const noexcept;
     static double envelopeDb (const Channel& c) noexcept;
     Svf::Output coreOutput() const noexcept;
 
     Settings settings;
     double fs = 48000.0;
+    double q = 1.0;                                     // of the band's core, from the settings
+    double thresholdLinear = 0.0, sideThresholdLinear = 0.0;
     double attackCoeff = 0.0, releaseCoeff = 0.0;
     double paramSmoothing = 0.0;
     double enableMix = 0.0, enableStep = 0.0;

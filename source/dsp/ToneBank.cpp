@@ -28,6 +28,8 @@ void ToneBank::prepare (double sampleRate, int numBands) noexcept
     numActiveBands = std::clamp (numBands, 0, maxBands);
     smoothingCoeff = 1.0 - std::exp (-static_cast<double> (subBlockSize) / (smoothingTimeSeconds * fs));
     needsInit = true;
+    for (auto& band : bands)
+        band.coeffLogFreq = band.coeffQ = std::numeric_limits<double>::quiet_NaN();  // the sample rate may have changed
     reset();
 }
 
@@ -61,8 +63,18 @@ void ToneBank::setBand (int index, const BandSettings& s) noexcept
             break;
     }
 
-    band.targetLogFreq = std::log (std::max (s.freqHz, 1.0));
-    band.targetGain = s.enabled ? dbToGain (s.gainDb) : 1.0;
+    // Called every block for every band: only redo the maths when a value moved.
+    if (s.freqHz != band.lastFreqHz)
+    {
+        band.lastFreqHz = s.freqHz;
+        band.targetLogFreq = std::log (std::max (s.freqHz, 1.0));
+    }
+    if (s.gainDb != band.lastGainDb || s.enabled != band.lastEnabled)
+    {
+        band.lastGainDb = s.gainDb;
+        band.lastEnabled = s.enabled;
+        band.targetGain = s.enabled ? dbToGain (s.gainDb) : 1.0;
+    }
 
     if (needsInit)
     {
@@ -96,7 +108,14 @@ void ToneBank::snapToTargets() noexcept
 
 void ToneBank::updateCoefficients (Band& band) noexcept
 {
-    band.filter.setCoefficients (std::exp (band.currentLogFreq), band.q, fs);
+    // Most of the time a band is still: same frequency and Q as last time
+    // gives the same coefficients, so skip the exp() and tan().
+    if (band.currentLogFreq != band.coeffLogFreq || band.q != band.coeffQ)
+    {
+        band.filter.setCoefficients (std::exp (band.currentLogFreq), band.q, fs);
+        band.coeffLogFreq = band.currentLogFreq;
+        band.coeffQ = band.q;
+    }
     band.boost = std::max (band.currentGain - 1.0, 0.0);
     band.cut   = std::max (1.0 / band.currentGain - 1.0, 0.0);
 }

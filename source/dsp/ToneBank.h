@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <limits>
 
 namespace sh::dsp
 {
@@ -74,6 +75,17 @@ private:
 
         double boost = 0.0;  // k
         double cut = 0.0;    // c
+
+        // What the filter's coefficients were last computed from, so a band
+        // that isn't moving skips the exp() and tan() (NaN = not yet computed).
+        double coeffLogFreq = std::numeric_limits<double>::quiet_NaN();
+        double coeffQ = std::numeric_limits<double>::quiet_NaN();
+
+        // The last settings given to setBand(), to skip the log() and pow()
+        // when they haven't changed (NaN = none yet).
+        double lastFreqHz = std::numeric_limits<double>::quiet_NaN();
+        double lastGainDb = std::numeric_limits<double>::quiet_NaN();
+        bool lastEnabled = false;
     };
 
     void updateCoefficients (Band& band) noexcept;

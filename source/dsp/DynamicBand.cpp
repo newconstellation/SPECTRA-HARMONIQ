@@ -27,6 +27,8 @@ void DynamicBand::prepare (double sampleRate) noexcept
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
     paramSmoothing = 1.0 - std::exp (-static_cast<double> (subBlockSize) / (smoothingSeconds * fs));
     enableStep = 1.0 / (smoothingSeconds * fs);
+    for (auto& ch : channels)
+        ch.coeffLogFreq = ch.coeffQ = std::numeric_limits<double>::quiet_NaN();  // the sample rate may have changed
     needsInit = true;
     reset();
 }
@@ -49,6 +51,23 @@ void DynamicBand::setSettings (const Settings& s) noexcept
     settings = s;
     attackCoeff = msToCoeff (s.attackMs, fs);
     releaseCoeff = msToCoeff (s.releaseMs, fs);
+
+    // Everything that only depends on the settings, once per block rather
+    // than every 16 samples.
+    q = s.shape == Shape::bell ? ToneBank::bandwidthToQ (s.bandwidthOctaves) : shelfQ;
+    thresholdLinear = std::pow (10.0, s.thresholdDb / 20.0);
+    sideThresholdLinear = std::pow (10.0, s.sideThresholdDb / 20.0);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        auto& c = channels[static_cast<size_t> (ch)];
+        const bool sideSettings = ch == 1 && s.mode == Mode::split;
+
+        // Channel the band doesn't work on: hold it at 0 dB.
+        const bool active = ! ((ch == 0 && s.mode == Mode::side) || (ch == 1 && s.mode == Mode::mid));
+        const auto targetGainDb = active ? (sideSettings ? s.sideGainDb : s.gainDb) : 0.0;
+        c.targetLogFreq = std::log (std::max (sideSettings ? s.sideFreqHz : s.freqHz, 1.0));
+        c.targetGain = std::exp (targetGainDb * dbToNeper);
+    }
 
     if (needsInit)
     {
@@ -73,24 +92,21 @@ Svf::Output DynamicBand::coreOutput() const noexcept
 
 void DynamicBand::updateFilters() noexcept
 {
-    const auto q = settings.shape == Shape::bell ? ToneBank::bandwidthToQ (settings.bandwidthOctaves) : shelfQ;
-
-    for (int ch = 0; ch < 2; ++ch)
+    for (auto& c : channels)
     {
-        auto& c = channels[static_cast<size_t> (ch)];
-        const bool sideSettings = ch == 1 && settings.mode == Mode::split;
+        c.currentLogFreq += (c.targetLogFreq - c.currentLogFreq) * paramSmoothing;
+        c.staticGain += (c.targetGain - c.staticGain) * paramSmoothing;
 
-        // Channel the band doesn't work on: hold it at 0 dB.
-        const bool active = ! ((ch == 0 && settings.mode == Mode::side) || (ch == 1 && settings.mode == Mode::mid));
-        const auto targetGainDb = active ? (sideSettings ? settings.sideGainDb : settings.gainDb) : 0.0;
-        const auto targetLogFreq = std::log (std::max (sideSettings ? settings.sideFreqHz : settings.freqHz, 1.0));
-
-        c.currentLogFreq += (targetLogFreq - c.currentLogFreq) * paramSmoothing;
-        c.staticGain += (std::exp (targetGainDb * dbToNeper) - c.staticGain) * paramSmoothing;
-
-        const auto f = std::exp (c.currentLogFreq);
-        c.filter.setCoefficients (f, q, fs);
-        c.detectorFilter.setCoefficients (f, q, fs);
+        // Once the frequency has settled the coefficients don't change: skip
+        // the exp() and tan(). The detector uses the same filter, so it takes
+        // a copy rather than working them out again.
+        if (c.currentLogFreq != c.coeffLogFreq || q != c.coeffQ)
+        {
+            c.filter.setCoefficients (std::exp (c.currentLogFreq), q, fs);
+            c.detectorFilter.copyCoefficientsFrom (c.filter);
+            c.coeffLogFreq = c.currentLogFreq;
+            c.coeffQ = q;
+        }
     }
 }
 
@@ -120,6 +136,16 @@ double DynamicBand::computeDynamicDb (double levelDb, double thresholdDb) const 
     const auto amount = over * (1.0 - 1.0 / std::max (settings.ratio, 1.0));
     const auto limit = std::abs (settings.rangeDb);
     return std::copysign (std::min (amount, limit), settings.rangeDb);
+}
+
+double DynamicBand::dynamicDb (const Channel& c, double thresholdDb, double thresholdLin) const noexcept
+{
+    // Below the threshold there is no gain change. Checking that in the linear
+    // domain first skips the log10() for most samples; the margin (about
+    // 0.00001 dB) keeps the result identical to the dB comparison.
+    if (c.envelope < thresholdLin * 0.999999)
+        return 0.0;
+    return computeDynamicDb (envelopeDb (c), thresholdDb);
 }
 
 void DynamicBand::process (float* mid, float* side, int numSamples, float* sendMid, float* sendSide) noexcept
@@ -163,21 +189,24 @@ void DynamicBand::process (float* mid, float* side, int numSamples, float* sendM
             if (linked)
             {
                 followEnvelope (channels[0], std::max (levelM, levelS));
-                dynDb[0] = dynDb[1] = computeDynamicDb (envelopeDb (channels[0]), settings.thresholdDb);
+                dynDb[0] = dynDb[1] = dynamicDb (channels[0], settings.thresholdDb, thresholdLinear);
             }
             else
             {
                 followEnvelope (channels[0], levelM);
                 followEnvelope (channels[1], levelS);
-                const auto sideThreshold = settings.mode == Mode::split ? settings.sideThresholdDb : settings.thresholdDb;
-                dynDb[0] = settings.mode == Mode::side ? 0.0 : computeDynamicDb (envelopeDb (channels[0]), settings.thresholdDb);
-                dynDb[1] = settings.mode == Mode::mid ? 0.0 : computeDynamicDb (envelopeDb (channels[1]), sideThreshold);
+                const bool split = settings.mode == Mode::split;
+                const auto sideThreshold = split ? settings.sideThresholdDb : settings.thresholdDb;
+                const auto sideThresholdLin = split ? sideThresholdLinear : thresholdLinear;
+                dynDb[0] = settings.mode == Mode::side ? 0.0 : dynamicDb (channels[0], settings.thresholdDb, thresholdLinear);
+                dynDb[1] = settings.mode == Mode::mid ? 0.0 : dynamicDb (channels[1], sideThreshold, sideThresholdLin);
             }
 
             for (int ch = 0; ch < (hasSide ? 2 : 1); ++ch)
             {
                 auto& c = channels[static_cast<size_t> (ch)];
-                const auto gain = c.staticGain * std::exp (dynDb[ch] * dbToNeper);
+                // exp(0) is exactly 1: skip it when there's no gain change.
+                const auto gain = dynDb[ch] == 0.0 ? c.staticGain : c.staticGain * std::exp (dynDb[ch] * dbToNeper);
                 const auto core = c.filter.process (in[ch], output);
                 data[ch][n] = static_cast<float> (in[ch] + enableMix * (gain - 1.0) * core);
                 if (sends[ch] != nullptr && channelActive[ch])

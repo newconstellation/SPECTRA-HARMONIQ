@@ -162,10 +162,13 @@ double CurveDisplay::hzOf (float x) const { return fMin * std::pow (fMax / fMin,
 float CurveDisplay::yOf (double db) const { return (float) (getHeight() * 0.5 - db / dbRange * (getHeight() * 0.5 - 18.0)); }
 double CurveDisplay::dbOf (float y) const { return (getHeight() * 0.5 - y) / (getHeight() * 0.5 - 18.0) * dbRange; }
 
-double CurveDisplay::responseDb (int channel, double f) const
+CurveDisplay::Response CurveDisplay::snapshot() const
 {
+    // Read every parameter once per paint. Looking them up by name for each
+    // point of the curve (hundreds of points, two channels, eight bands) was
+    // most of the editor's CPU time.
     using Shape = dsp::ToneBank::Shape;
-    C forward = 1.0, feedback = 1.0;
+    Response r;
 
     for (const auto& def : toneBands)
     {
@@ -173,24 +176,26 @@ double CurveDisplay::responseDb (int channel, double f) const
         if (value (id (ids::on)) < 0.5f)
             continue;
         const auto mode = juce::roundToInt (value (id (ids::mode)));
-        if ((channel == 1 && mode == 1) || (channel == 0 && mode == 2))
-            continue;
-
-        const bool sideSettings = channel == 1 && mode == 3;
-        const double f0 = value (id (sideSettings ? ids::sideFreq : ids::freq));
-        const double gainDb = value (id (sideSettings ? ids::sideGain : ids::gain));
 
         auto shape = Shape::bell;
         if (def.shapeChoice == BandShapeChoice::highShelfOnly) shape = Shape::highShelf;
         else if (def.shapeChoice == BandShapeChoice::lowShelfOrBell && value (id (ids::shape)) < 0.5f) shape = Shape::lowShelf;
-        const auto q = shape == Shape::bell ? dsp::ToneBank::bandwidthToQ (value (id (ids::bandwidth))) : 0.7071067811865476;
 
-        const auto G = juce::Decibels::decibelsToGain (gainDb);
-        const auto c = core (shape, f0, q, f);
-        if (G >= 1.0) forward += (G - 1.0) * c;
-        else feedback += (1.0 / G - 1.0) * c;
+        auto& b = r.bands[(size_t) r.numBands++];
+        b.dynamic = false;
+        b.shape = shape;
+        b.q = shape == Shape::bell ? dsp::ToneBank::bandwidthToQ (value (id (ids::bandwidth))) : 0.7071067811865476;
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            const auto c = (size_t) channel;
+            b.active[c] = ! ((channel == 1 && mode == 1) || (channel == 0 && mode == 2));
+            const bool sideSettings = channel == 1 && mode == 3;
+            const double f0 = value (id (sideSettings ? ids::sideFreq : ids::freq));
+            const double gainDb = value (id (sideSettings ? ids::sideGain : ids::gain));
+            b.f0[c] = f0;
+            b.gain[c] = juce::Decibels::decibelsToGain (gainDb);
+        }
     }
-    auto mag = std::abs (forward) / std::abs (feedback);
 
     for (size_t i = 0; i < dynamicBands.size(); ++i)
     {
@@ -199,23 +204,69 @@ double CurveDisplay::responseDb (int channel, double f) const
         if (value (id (ids::on)) < 0.5f)
             continue;
         const auto mode = juce::roundToInt (value (id (ids::mode)));
-        if ((channel == 1 && mode == 1) || (channel == 0 && mode == 2))
-            continue;
-        const bool sideSettings = channel == 1 && mode == 3;
-        const auto gainDb = value (id (sideSettings ? ids::sideGain : ids::gain)) + processor.getDynamicGainDb ((int) i, channel);
         const auto shape = static_cast<Shape> (juce::roundToInt (value (id (ids::shape))));
-        const auto q = shape == Shape::bell ? dsp::ToneBank::bandwidthToQ (value (id (ids::bandwidth))) : 0.7071067811865476;
-        const auto G = juce::Decibels::decibelsToGain ((double) gainDb);
-        mag *= std::abs (1.0 + (G - 1.0) * core (shape, value (id (sideSettings ? ids::sideFreq : ids::freq)), q, f));
+
+        auto& b = r.bands[(size_t) r.numBands++];
+        b.dynamic = true;
+        b.shape = shape;
+        b.q = shape == Shape::bell ? dsp::ToneBank::bandwidthToQ (value (id (ids::bandwidth))) : 0.7071067811865476;
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            const auto c = (size_t) channel;
+            b.active[c] = ! ((channel == 1 && mode == 1) || (channel == 0 && mode == 2));
+            const bool sideSettings = channel == 1 && mode == 3;
+            const auto gainDb = value (id (sideSettings ? ids::sideGain : ids::gain)) + processor.getDynamicGainDb ((int) i, channel);
+            b.f0[c] = value (id (sideSettings ? ids::sideFreq : ids::freq));
+            b.gain[c] = juce::Decibels::decibelsToGain ((double) gainDb);
+        }
     }
 
     const int orders[] { 1, 2, 3, 4 };
-    if (value (ids::lowCutOn) > 0.5f)
-        mag *= cutMagnitude (f, value (ids::lowCutFreq), orders[juce::jlimit (0, 3, juce::roundToInt (value (ids::lowCutSlope)))], true);
-    if (value (ids::highCutOn) > 0.5f)
-        mag *= cutMagnitude (f, value (ids::highCutFreq), orders[juce::jlimit (0, 3, juce::roundToInt (value (ids::highCutSlope)))], false);
+    r.lowCut = value (ids::lowCutOn) > 0.5f;
+    r.lowCutFreq = value (ids::lowCutFreq);
+    r.lowCutOrder = orders[juce::jlimit (0, 3, juce::roundToInt (value (ids::lowCutSlope)))];
+    r.highCut = value (ids::highCutOn) > 0.5f;
+    r.highCutFreq = value (ids::highCutFreq);
+    r.highCutOrder = orders[juce::jlimit (0, 3, juce::roundToInt (value (ids::highCutSlope)))];
+    return r;
+}
+
+double CurveDisplay::Response::db (int channel, double f) const
+{
+    C forward = 1.0, feedback = 1.0;
+    double dynamicMag = 1.0;
+    const auto c = (size_t) channel;
+
+    // Tone bands sum in parallel (boosts forward, cuts in feedback); the
+    // dynamic bands are in series after them.
+    for (int i = 0; i < numBands; ++i)
+    {
+        const auto& b = bands[(size_t) i];
+        if (! b.active[c])
+            continue;
+        const auto G = b.gain[c];
+        const auto k = core (b.shape, b.f0[c], b.q, f);
+        if (b.dynamic)
+            dynamicMag *= std::abs (1.0 + (G - 1.0) * k);
+        else if (G >= 1.0)
+            forward += (G - 1.0) * k;
+        else
+            feedback += (1.0 / G - 1.0) * k;
+    }
+    auto mag = std::abs (forward) / std::abs (feedback);
+    mag *= dynamicMag;
+
+    if (lowCut)
+        mag *= cutMagnitude (f, lowCutFreq, lowCutOrder, true);
+    if (highCut)
+        mag *= cutMagnitude (f, highCutFreq, highCutOrder, false);
 
     return 20.0 * std::log10 (juce::jmax (mag, 1.0e-6));
+}
+
+double CurveDisplay::responseDb (int channel, double f) const
+{
+    return snapshot().db (channel, f);
 }
 
 void CurveDisplay::analyse()
@@ -352,12 +403,14 @@ void CurveDisplay::paint (juce::Graphics& g)
 
         // Curves: one white line where Mid and Side get the same EQ; where they
         // differ, Mid is drawn in blue and Side in orange (all solid).
+        const auto response = snapshot();
         std::vector<float> xs, mid, sideDb;
         for (float x = 0.0f; x <= w; x += 2.0f)
         {
             xs.push_back (x);
-            mid.push_back ((float) responseDb (0, hzOf (x)));
-            sideDb.push_back ((float) responseDb (1, hzOf (x)));
+            const auto hz = hzOf (x);
+            mid.push_back ((float) response.db (0, hz));
+            sideDb.push_back ((float) response.db (1, hz));
         }
         const auto n = xs.size();
         // Where the two curves only cross, they match for a pixel or two; a

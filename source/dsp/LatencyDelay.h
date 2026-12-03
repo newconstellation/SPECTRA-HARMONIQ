@@ -35,6 +35,13 @@ public:
 
     int getDelay() const noexcept { return delay; }
 
+    /** Clears the stored samples (keeps the delay). */
+    void reset() noexcept
+    {
+        for (auto& b : buffers)
+            std::fill (b.begin(), b.end(), 0.0f);
+    }
+
     void process (int channel, float* data, int numSamples) noexcept
     {
         if (delay == 0 || channel < 0 || channel > 1)

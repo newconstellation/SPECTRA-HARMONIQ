@@ -33,6 +33,16 @@ public:
 
     void reset() noexcept { ic1 = ic2 = 0.0; }
 
+    /** Takes another filter's coefficients (not its state): the same result
+        as calling setCoefficients() with its arguments, without the tan(). */
+    void copyCoefficientsFrom (const Svf& other) noexcept
+    {
+        k = other.k;
+        a1 = other.a1;
+        a2 = other.a2;
+        a3 = other.a3;
+    }
+
     struct Linear { double gain; double offset; };
 
     /** Output for the next sample as  gain * x + offset. */

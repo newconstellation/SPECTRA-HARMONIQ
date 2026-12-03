@@ -208,6 +208,11 @@ void SpectraHarmoniqProcessor::reset()
         os->reset();
     for (auto& os : tiltOversamplers)
         os->reset();
+    mainDelay.reset();
+    tiltDryDelay.reset();
+    dryDelay.reset();
+    for (auto& f : soloFilters)
+        f.reset();
 }
 
 void SpectraHarmoniqProcessor::updateDspFromParameters()
@@ -536,6 +541,10 @@ int SpectraHarmoniqProcessor::readAnalyzer (float* dest, int maxSamples) noexcep
 
 void SpectraHarmoniqProcessor::processTiltDrive (float* left, float* right, int numSamples)
 {
+    // Off, with no oversampler latency to match: the signal passes as it is.
+    if (! tiltDrive.isActive() && tiltDryDelay.getDelay() == 0)
+        return;
+
     // The pre-tilt signal, delayed to match the oversampler: the dry side of
     // the Mix, and the whole output when the stage is off (constant latency).
     const auto numCh = right != nullptr ? 2 : 1;

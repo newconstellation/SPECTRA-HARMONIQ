@@ -46,7 +46,12 @@ double AnalogSaturator::shape (double x, Character character) noexcept
     {
         case Character::tape:
             // Smooth symmetric knee, gentler than tanh: mostly odd harmonics, soft top end.
-            return x / std::pow (1.0 + std::pow (std::abs (x), 2.5), 0.4);
+        {
+            // |x|^2.5 as |x|^2 * sqrt|x|: the same value (to the last bit or
+            // so) for a fraction of the cost of pow(), at up to 4x the sample rate.
+            const auto a = std::abs (x);
+            return x / std::pow (1.0 + a * a * std::sqrt (a), 0.4);
+        }
 
         case Character::tube:
         {

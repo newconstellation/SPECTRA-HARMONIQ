@@ -118,7 +118,8 @@ if(SH_BUILD_TESTS)
         tests/DynamicBandTests.cpp
         tests/DriveBusTests.cpp
         tests/ColorStagesTests.cpp
-        tests/AnalogSaturatorTests.cpp)
+        tests/AnalogSaturatorTests.cpp
+        tests/CoefficientCacheTests.cpp)
     target_link_libraries(sh_dsp_tests PRIVATE sh_dsp GTest::gtest_main)
     include(GoogleTest)
     # PRE_TEST: list the tests when ctest runs, not at link time. Xcode signs
@@ -131,5 +132,10 @@ if(SH_BUILD_TESTS)
         target_link_libraries(sh_plugin_tests PRIVATE SpectraHarmoniq sh_dsp juce::juce_audio_utils juce::juce_dsp GTest::gtest_main)
         target_include_directories(sh_plugin_tests PRIVATE source)
         gtest_discover_tests(sh_plugin_tests DISCOVERY_TIMEOUT 60 DISCOVERY_MODE PRE_TEST)
+
+        # CPU benchmark and render-for-comparison tool (not run by ctest).
+        add_executable(sh_bench tests/ProcessorBench.cpp)
+        target_link_libraries(sh_bench PRIVATE SpectraHarmoniq sh_dsp juce::juce_audio_utils juce::juce_dsp)
+        target_include_directories(sh_bench PRIVATE source)
     endif()
 endif()
