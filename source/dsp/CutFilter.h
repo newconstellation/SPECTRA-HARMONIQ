@@ -2,6 +2,8 @@
 
 #include "Svf.h"
 
+#include <limits>
+
 namespace sh::dsp
 {
 
@@ -32,6 +34,12 @@ private:
     bool enabled = false, wasEnabled = false, needsInit = true;
     double mix = 0.0;  // 0 = filter out of circuit, 1 = in; ramps to avoid clicks
     double mixStep = 0.0;
+
+    // What the coefficients were last computed from, so a still filter skips
+    // the exp() and tan() (NaN = not yet computed).
+    double coeffLogFreq = std::numeric_limits<double>::quiet_NaN();
+    Slope coeffSlope = Slope::db12;
+    double lastFreqHz = std::numeric_limits<double>::quiet_NaN();
 
     Svf svf1, svf2;
     OnePole onePole;

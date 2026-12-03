@@ -18,6 +18,7 @@ void CutFilter::prepare (double sampleRate, Type t) noexcept
     type = t;
     smoothingCoeff = 1.0 - std::exp (-static_cast<double> (subBlockSize) / (smoothingTimeSeconds * fs));
     mixStep = 1.0 / (smoothingTimeSeconds * fs);
+    coeffLogFreq = std::numeric_limits<double>::quiet_NaN();  // the sample rate may have changed
     needsInit = true;
     reset();
 }
@@ -33,7 +34,11 @@ void CutFilter::setParameters (bool shouldBeEnabled, double freqHz, Slope newSlo
 {
     enabled = shouldBeEnabled;
     slope = newSlope;
-    targetLogFreq = std::log (std::max (freqHz, 1.0));
+    if (freqHz != lastFreqHz)
+    {
+        lastFreqHz = freqHz;
+        targetLogFreq = std::log (std::max (freqHz, 1.0));
+    }
 
     if (needsInit)
     {
@@ -45,6 +50,12 @@ void CutFilter::setParameters (bool shouldBeEnabled, double freqHz, Slope newSlo
 
 void CutFilter::updateCoefficients() noexcept
 {
+    // Same frequency and slope as last time gives the same coefficients.
+    if (currentLogFreq == coeffLogFreq && slope == coeffSlope)
+        return;
+    coeffLogFreq = currentLogFreq;
+    coeffSlope = slope;
+
     const auto f = std::exp (currentLogFreq);
 
     switch (slope)

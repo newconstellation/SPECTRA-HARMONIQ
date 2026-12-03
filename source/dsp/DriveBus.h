@@ -93,6 +93,7 @@ private:
     double headBump = 0.0, targetHeadBump = 0.0;
     double dcCoeff = 0.0, rampCoeff = 0.0;
     bool focusLowActive = false, focusHighActive = false;  // off at the range ends, so full range is truly flat
+    double focusLowCoeffHz = -1.0, focusHighCoeffHz = -1.0;  // what the focus filters were last set to
     std::array<Channel, 2> channels;
 };
 

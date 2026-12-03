@@ -42,8 +42,10 @@ void DriveBus::prepare (double sampleRate) noexcept
     for (auto& c : channels)
     {
         c.headBump.setCoefficients (headBumpHz, headBumpQ, fs);
+        c.tilt.setCoefficients (tiltPivotHz, fs);
         c.saturator.prepare (fs);
     }
+    focusLowCoeffHz = focusHighCoeffHz = -1.0;  // recompute at the new rate
     reset();
 }
 
@@ -78,11 +80,17 @@ void DriveBus::setSettings (const Settings& s) noexcept
     tiltLow = 1.0 / tilt;
     tiltHigh = tilt;
 
-    for (auto& c : channels)
+    // Called every block: only redo the tan() when a focus frequency moved.
+    // (The tilt pivot is fixed and set in prepare().)
+    if (lo != focusLowCoeffHz || hi != focusHighCoeffHz)
     {
-        c.focusLow.setCoefficients (lo, butterworthQ, fs);
-        c.focusHigh.setCoefficients (hi, butterworthQ, fs);
-        c.tilt.setCoefficients (tiltPivotHz, fs);
+        focusLowCoeffHz = lo;
+        focusHighCoeffHz = hi;
+        for (auto& c : channels)
+        {
+            c.focusLow.setCoefficients (lo, butterworthQ, fs);
+            c.focusHigh.setCoefficients (hi, butterworthQ, fs);
+        }
     }
 }
 

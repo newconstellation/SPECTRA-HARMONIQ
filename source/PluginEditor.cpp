@@ -457,11 +457,15 @@ void Panel::tick()
         repaint (L::find ("deck").toNearestInt());  // band tags
     }
 
-    if (++ticks % 6 == 0)
+    // The deck holds every knob: repaint it only when the solo tint moves.
+    if (const auto solo = processor.getSoloBand(); solo != lastSoloBand)
     {
-        presetDisplay.refresh();
+        lastSoloBand = solo;
         repaint (L::find ("deck").toNearestInt());  // solo tint
     }
+
+    if (++ticks % 6 == 0)
+        presetDisplay.refresh();
 }
 
 void Panel::paintBrand (juce::Graphics& g)
@@ -655,9 +659,15 @@ void Panel::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.03f));
     g.fillRect (0.0f, head.getBottom(), b.getWidth(), 1.0f);
 
-    paintBrand (g);
-    paintStripTitles (g);
-    paintDrawer (g);
+    // The curve and meters repaint 30 times a second and the panel paints
+    // behind them each time: skip the text-heavy sections they don't touch.
+    auto needs = [&g] (const char* area) { return g.clipRegionIntersects (L::find (area).expanded (4.0f).getSmallestIntegerContainer()); };
+    if (needs ("header"))
+        paintBrand (g);
+    if (needs ("deck"))
+        paintStripTitles (g);
+    if (needs ("drawer"))
+        paintDrawer (g);
 }
 
 } // namespace ui

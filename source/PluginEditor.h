@@ -64,6 +64,7 @@ private:
     Switch abSwitch;
     int ticks = 0;
     int lastOnMask = -1;
+    int lastSoloBand = -1;
 };
 } // namespace ui
 
