@@ -87,12 +87,16 @@ void TiltDrive::setOversamplingFactor (int factor) noexcept
 {
     for (auto& s : saturators)
         s.prepare (fs * std::max (factor, 1));
+    for (auto& p : pads)
+        p.setOversamplingFactor (factor);
 }
 
 void TiltDrive::reset() noexcept
 {
     for (auto& s : saturators)
         s.reset();
+    for (auto& p : pads)
+        p.reset();
     for (auto& f : pre)
         f.reset();
     for (auto& f : post)
@@ -131,9 +135,10 @@ void TiltDrive::preTilt (int channel, float* data, int numSamples) noexcept
 void TiltDrive::saturate (int channel, float* data, int numSamples) noexcept
 {
     auto& sat = saturators[static_cast<size_t> (channel & 1)];
+    auto& pad = pads[static_cast<size_t> (channel & 1)];
     const auto character = static_cast<AnalogSaturator::Character> (settings.character);
     for (int n = 0; n < numSamples; ++n)
-        data[n] = static_cast<float> (sat.process (drive * data[n], character) / drive);
+        data[n] = static_cast<float> (pad.process (sat.process (drive * data[n], character) / drive));
 }
 
 void TiltDrive::postTilt (int channel, float* data, const float* dry, int numSamples) noexcept

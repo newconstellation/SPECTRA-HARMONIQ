@@ -66,6 +66,13 @@ public:
     void setSoloBand (int band) noexcept { soloBand.store (band); }
     int getSoloBand() const noexcept { return soloBand.load(); }
 
+    /** Oversampling filter design, for a listening test: 0 = JUCE's maximum
+        quality FIR (the default), 1 = its standard quality FIR (shorter,
+        lighter, lower latency). Both are linear phase. Not a parameter and
+        not saved: every new instance starts at 0. */
+    void setOversamplingFilter (int design) noexcept { oversamplingFilter.store (design == 1 ? 1 : 0); }
+    int getOversamplingFilter() const noexcept { return oversamplingFilter.load(); }
+
     PresetManager presets { apvts };
 
 private:
@@ -159,18 +166,29 @@ private:
     juce::SmoothedValue<float> widthSmoothed, wetMix;
     juce::AudioBuffer<float> dryBuffer, busBuffer, tiltDryBuffer;
 
-    // Parallel drive bus, oversampled 2x or 4x (index 0 = 2x, 1 = 4x).
+    // Parallel drive bus, oversampled 2x or 4x (index 0 = 2x, 1 = 4x), with
+    // two filter designs each ([0] max quality, [1] standard; see above).
+    using OversamplerSet = std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2>;
     dsp::DriveBus driveBus;
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> oversamplers;
+    std::array<OversamplerSet, 2> oversamplerSets, tiltOversamplerSets;
     int oversamplingIndex = 0;  // 0 = 1x, 1 = 2x, 2 = 4x
+    int activeFilter = 0;       // the design in use (audio thread)
+    std::atomic<int> oversamplingFilter { 0 };   // the design asked for (any thread)
+    juce::dsp::Oversampling<float>& busOversampler() noexcept { return *oversamplerSets[(size_t) activeFilter][(size_t) oversamplingIndex - 1]; }
+    juce::dsp::Oversampling<float>& tiltOversampler() noexcept { return *tiltOversamplerSets[(size_t) activeFilter][(size_t) oversamplingIndex - 1]; }
 
     // Colour stages: transformer at the base rate; tilt drive oversampled like the bus.
     dsp::InputTransformer transformer;
     dsp::TiltDrive tiltDrive;
-    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, 2> tiltOversamplers;
 
-    // Latency: the drive bus and the tilt drive each add one oversampler's latency.
+    // Latency: the drive bus and the tilt drive each add one oversampler's latency
+    // plus the saturator's (anti-aliasing and its pad: 2 samples at 1x, 1 oversampled).
     dsp::LatencyDelay mainDelay, tiltDryDelay, dryDelay;
+
+    // Fully bypassed: only the (latency-matched) dry path runs.
+    void processBypassed (juce::AudioBuffer<float>&, int numChannels) noexcept;
+    void resetProcessingPath() noexcept;
+    bool suspended = false;
 
     void processSolo (int band, float* left, float* right, const float* dryL, const float* dryR, int numSamples) noexcept;
     void pushAnalyzer (const float* left, const float* right, int numSamples) noexcept;

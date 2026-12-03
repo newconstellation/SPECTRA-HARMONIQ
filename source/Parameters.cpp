@@ -198,7 +198,10 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     }
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::oversampling, version }, "Oversampling",
-        StringArray { "1x", "2x", "4x" }, 1));
+        StringArray { "1x", "2x", "4x" }, 1,
+        // Changing it changes the plugin's latency, which hosts only handle
+        // well while stopped: a session setting, not something to automate.
+        AudioParameterChoiceAttributes().withAutomatable (false)));
 
     return layout;
 }

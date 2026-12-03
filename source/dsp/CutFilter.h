@@ -22,6 +22,9 @@ public:
 
     void process (float* samples, int numSamples) noexcept;
 
+    /** Magnitude of the filter as it runs at this sample rate (for display). */
+    static double magnitude (Type type, Slope slope, double freqHz, double sampleRate, double atHz) noexcept;
+
 private:
     void updateCoefficients() noexcept;
     double processSample (double x) noexcept;

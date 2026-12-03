@@ -87,6 +87,7 @@ private:
     std::array<double, 2> mix { 0.0, 0.0 };
     std::array<OnePole, 2> pre, post;
     std::array<AnalogSaturator, 2> saturators;
+    std::array<AnalogSaturator::LatencyPad, 2> pads;   // whole base-rate samples of latency, like the dry side
 };
 
 } // namespace sh::dsp

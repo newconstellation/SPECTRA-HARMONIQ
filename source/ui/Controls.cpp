@@ -506,7 +506,11 @@ void Switch::click (int index)
 
 void Switch::mouseUp (const juce::MouseEvent& e)
 {
-    if (! hidden && ! dimmed && e.mouseWasClicked())
+    if (hidden || ! e.mouseWasClicked())
+        return;
+    if (e.mods.isPopupMenu() && onRightClick != nullptr)
+        onRightClick();
+    else if (! dimmed)
         click (buttonAt (e.position));
 }
 

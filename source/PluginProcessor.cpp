@@ -95,10 +95,14 @@ SpectraHarmoniqProcessor::SpectraHarmoniqProcessor()
     colorParams.tdMix   = raw (ids::tiltDriveMix);
 
     using OS = juce::dsp::Oversampling<float>;
-    for (size_t i = 0; i < oversamplers.size(); ++i)
+    for (size_t design = 0; design < 2; ++design)
     {
-        oversamplers[i] = std::make_unique<OS> (2, i + 1, OS::filterHalfBandFIREquiripple, true, true);
-        tiltOversamplers[i] = std::make_unique<OS> (2, i + 1, OS::filterHalfBandFIREquiripple, true, true);
+        const bool maxQuality = design == 0;
+        for (size_t i = 0; i < 2; ++i)
+        {
+            oversamplerSets[design][i] = std::make_unique<OS> (2, i + 1, OS::filterHalfBandFIREquiripple, maxQuality, true);
+            tiltOversamplerSets[design][i] = std::make_unique<OS> (2, i + 1, OS::filterHalfBandFIREquiripple, maxQuality, true);
+        }
     }
 }
 
@@ -146,16 +150,18 @@ void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerB
     transformer.prepare (sampleRate);
     tiltDrive.prepare (sampleRate);
 
-    int maxLatency = 0;
-    for (size_t i = 0; i < oversamplers.size(); ++i)
-    {
-        for (auto* os : { oversamplers[i].get(), tiltOversamplers[i].get() })
+    int maxLatency = dsp::AnalogSaturator::LatencyPad::baseLatency (1);
+    for (size_t design = 0; design < 2; ++design)
+        for (size_t i = 0; i < 2; ++i)
         {
-            os->initProcessing (static_cast<size_t> (maxBlock));
-            os->reset();
+            for (auto* os : { oversamplerSets[design][i].get(), tiltOversamplerSets[design][i].get() })
+            {
+                os->initProcessing (static_cast<size_t> (maxBlock));
+                os->reset();
+            }
+            maxLatency = juce::jmax (maxLatency, juce::roundToInt (oversamplerSets[design][i]->getLatencyInSamples())
+                                                 + dsp::AnalogSaturator::LatencyPad::baseLatency (2 << i));
         }
-        maxLatency = juce::jmax (maxLatency, juce::roundToInt (oversamplers[i]->getLatencyInSamples()));
-    }
     mainDelay.prepare (maxLatency);
     tiltDryDelay.prepare (maxLatency);
     dryDelay.prepare (2 * maxLatency);
@@ -170,23 +176,28 @@ void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerB
 void SpectraHarmoniqProcessor::updateLatency()
 {
     const auto index = juce::jlimit (0, 2, juce::roundToInt (oversampling->load()));
-    if (index == oversamplingIndex)
+    const auto design = oversamplingFilter.load();
+    if (index == oversamplingIndex && design == activeFilter)
         return;
 
     oversamplingIndex = index;
-    const auto latency = index == 0 ? 0 : juce::roundToInt (oversamplers[static_cast<size_t> (index - 1)]->getLatencyInSamples());
+    activeFilter = design;
+    // The oversampler's latency plus the saturators' (anti-aliasing and its
+    // pad: whole samples, see AnalogSaturator::LatencyPad).
+    const auto factor = 1 << index;
+    const auto latency = (index == 0 ? 0 : juce::roundToInt (busOversampler().getLatencyInSamples()))
+                       + dsp::AnalogSaturator::LatencyPad::baseLatency (factor);
     mainDelay.setDelay (latency);
     tiltDryDelay.setDelay (latency);
     dryDelay.setDelay (2 * latency);
 
     // The saturators run at the oversampled rate; keep their time constants right.
-    const auto factor = 1 << index;
     driveBus.setOversamplingFactor (factor);
     tiltDrive.setOversamplingFactor (factor);
     if (index > 0)
     {
-        oversamplers[static_cast<size_t> (index - 1)]->reset();
-        tiltOversamplers[static_cast<size_t> (index - 1)]->reset();
+        busOversampler().reset();
+        tiltOversampler().reset();
     }
     setLatencySamples (2 * latency);
 }
@@ -204,10 +215,10 @@ void SpectraHarmoniqProcessor::reset()
     driveBus.reset();
     transformer.reset();
     tiltDrive.reset();
-    for (auto& os : oversamplers)
-        os->reset();
-    for (auto& os : tiltOversamplers)
-        os->reset();
+    for (auto* sets : { &oversamplerSets, &tiltOversamplerSets })
+        for (auto& set : *sets)
+            for (auto& os : set)
+                os->reset();
     mainDelay.reset();
     tiltDryDelay.reset();
     dryDelay.reset();
@@ -332,6 +343,21 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     const bool stereo = numChannels == 2;
     const auto chunkSize = dryBuffer.getNumSamples();
+
+    // Fully bypassed, with the fade out finished: the output is the delayed
+    // dry signal, exactly what the full path gives at wet = 0, so skip the
+    // processing. On the way back the DSP starts from clean state under the
+    // 20 ms fade in (dynamics and tube sag start from rest, as on a fresh insert).
+    if (bypassParam->get() && wetMix.getCurrentValue() <= 0.0f && ! wetMix.isSmoothing())
+    {
+        processBypassed (buffer, numChannels);
+        return;
+    }
+    if (suspended)
+    {
+        resetProcessingPath();
+        suspended = false;
+    }
 
     // Hosts may send a bigger block than promised: work in chunks, never allocate.
     for (int start = 0; start < buffer.getNumSamples(); start += chunkSize)
@@ -464,6 +490,66 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     }
 }
 
+void SpectraHarmoniqProcessor::resetProcessingPath() noexcept
+{
+    // Everything but the dry path, which kept running while bypassed.
+    for (auto& bank : toneBanks)
+    {
+        bank.reset();
+        bank.snapToTargets();
+    }
+    for (auto& f : lowCuts)
+        f.reset();
+    for (auto& f : highCuts)
+        f.reset();
+    for (auto& d : dynamicEqs)
+        d.reset();
+    driveBus.reset();
+    transformer.reset();
+    tiltDrive.reset();
+    if (oversamplingIndex > 0)
+    {
+        busOversampler().reset();
+        tiltOversampler().reset();
+    }
+    mainDelay.reset();
+    tiltDryDelay.reset();
+}
+
+void SpectraHarmoniqProcessor::processBypassed (juce::AudioBuffer<float>& buffer, int numChannels) noexcept
+{
+    suspended = true;
+    lastSolo = -1;
+    const auto numSamples = buffer.getNumSamples();
+    auto peakOf = [numSamples] (const float* d)
+    {
+        const auto range = juce::FloatVectorOperations::findMinAndMax (d, numSamples);
+        return juce::jmax (range.getEnd(), -range.getStart());
+    };
+
+    // The input meter shows the input after the input gain, as when processing.
+    const auto inGain = inputGainSmoothed.getCurrentValue();
+    const auto inL = peakOf (buffer.getReadPointer (0));
+    const auto inR = numChannels > 1 ? peakOf (buffer.getReadPointer (1)) : inL;
+    storePeak (inputPeaks[0], inL * inGain);
+    storePeak (inputPeaks[1], inR * inGain);
+
+    // Keep the smoothers in step with the parameters.
+    inputGainSmoothed.skip (numSamples);
+    outputGainSmoothed.skip (numSamples);
+    widthSmoothed.skip (numSamples);
+
+    for (int ch = 0; ch < numChannels; ++ch)
+        dryDelay.process (ch, buffer.getWritePointer (ch), numSamples);
+
+    const float* left = buffer.getReadPointer (0);
+    const float* right = numChannels > 1 ? buffer.getReadPointer (1) : nullptr;
+    const auto outL = peakOf (left);
+    storePeak (outputPeaks[0], outL);
+    storePeak (outputPeaks[1], right != nullptr ? peakOf (right) : outL);
+    pushAnalyzer (left, right, numSamples);
+}
+
 void SpectraHarmoniqProcessor::processSolo (int band, float* left, float* right,
                                             const float* dryL, const float* dryR, int numSamples) noexcept
 {
@@ -573,7 +659,7 @@ void SpectraHarmoniqProcessor::processTiltDrive (float* left, float* right, int 
     else
     {
         juce::dsp::AudioBlock<float> block (io, static_cast<size_t> (numCh), static_cast<size_t> (numSamples));
-        auto& os = *tiltOversamplers[static_cast<size_t> (oversamplingIndex - 1)];
+        auto& os = tiltOversampler();
         auto up = os.processSamplesUp (block);
         for (size_t ch = 0; ch < up.getNumChannels(); ++ch)
             tiltDrive.saturate (static_cast<int> (ch), up.getChannelPointer (ch), static_cast<int> (up.getNumSamples()));
@@ -596,7 +682,7 @@ void SpectraHarmoniqProcessor::processDriveBus (float* busMid, float* busSide, i
     {
         float* channels[2] = { busMid, busSide };
         juce::dsp::AudioBlock<float> block (channels, busSide != nullptr ? 2u : 1u, static_cast<size_t> (numSamples));
-        auto& os = *oversamplers[static_cast<size_t> (oversamplingIndex - 1)];
+        auto& os = busOversampler();
         auto up = os.processSamplesUp (block);
         driveBus.saturate (up.getChannelPointer (0),
                            up.getNumChannels() > 1 ? up.getChannelPointer (1) : nullptr,

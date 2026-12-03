@@ -91,6 +91,9 @@ public:
     void bindCustom (std::function<int()> selected, std::function<void (int)> clicked);
 
     void setDimmed (bool dimmed, const juce::String& why = {});
+
+    /** Called on a right-click (or Ctrl-click) instead of selecting a button. */
+    std::function<void()> onRightClick;
     void setVisibleKeepingSpace (bool shouldShow);
     void refresh() { repaint(); }
 

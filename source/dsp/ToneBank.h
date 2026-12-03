@@ -3,6 +3,7 @@
 #include "Svf.h"
 
 #include <array>
+#include <complex>
 #include <cstddef>
 #include <limits>
 
@@ -19,6 +20,12 @@ namespace sh::dsp
     where B_i is each band's unity-peak core (band-pass for bells, low-pass for
     low shelves, high-pass for high shelves). The feedback loop is delay-free
     and solved exactly per sample with the SVF linear form.
+
+    Bells and the high shelf use matched ("decramped") digital cores (see
+    MatchedDesign.h), so they keep their analog shape up to Nyquist at 44.1
+    and 48 kHz. Those cores depend a little on the gain, so they are
+    redesigned as the gain moves. The low shelves sit far below Nyquist,
+    where the plain TPT design is already the closest match.
 
     One filter instance per band, always fed the cut-stage output, so a band
     can move smoothly between boost and cut under automation.
@@ -60,6 +67,11 @@ public:
 
     static double bandwidthToQ (double octaves) noexcept;
 
+    /** Sets up a band's core filter exactly as the bank runs it, and returns
+        which output to read. For the curve display. */
+    static Svf::Output designCore (Shape shape, double freqHz, double q, double linearGain,
+                                   double sampleRate, Svf& core) noexcept;
+
 private:
     struct Band
     {
@@ -80,6 +92,8 @@ private:
         // that isn't moving skips the exp() and tan() (NaN = not yet computed).
         double coeffLogFreq = std::numeric_limits<double>::quiet_NaN();
         double coeffQ = std::numeric_limits<double>::quiet_NaN();
+        double coeffGain = std::numeric_limits<double>::quiet_NaN();
+        Shape coeffShape = Shape::bell;
 
         // The last settings given to setBand(), to skip the log() and pow()
         // when they haven't changed (NaN = none yet).

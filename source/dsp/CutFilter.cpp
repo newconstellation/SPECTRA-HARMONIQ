@@ -12,6 +12,28 @@ namespace
     constexpr int subBlockSize = 16;
 }
 
+double CutFilter::magnitude (Type type, Slope slope, double freqHz, double sampleRate, double atHz) noexcept
+{
+    CutFilter f;
+    f.prepare (sampleRate, type);
+    f.setParameters (true, freqHz, slope);   // sets the coefficients (first call)
+
+    const auto svfOut = type == Type::lowCut ? Svf::Output::highPass : Svf::Output::lowPass;
+    auto firstOrder = [&]
+    {
+        const auto lp = f.onePole.lowPassResponse (atHz, sampleRate);
+        return std::abs (type == Type::lowCut ? 1.0 - lp : lp);
+    };
+    switch (slope)
+    {
+        case Slope::db6:  return firstOrder();
+        case Slope::db12: return std::abs (f.svf1.response (svfOut, atHz, sampleRate));
+        case Slope::db18: return firstOrder() * std::abs (f.svf1.response (svfOut, atHz, sampleRate));
+        case Slope::db24: return std::abs (f.svf1.response (svfOut, atHz, sampleRate) * f.svf2.response (svfOut, atHz, sampleRate));
+    }
+    return 1.0;
+}
+
 void CutFilter::prepare (double sampleRate, Type t) noexcept
 {
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
