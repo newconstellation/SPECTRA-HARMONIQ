@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "dsp/BypassSwitch.h"
 #include "dsp/ColorStages.h"
 #include "dsp/CutFilter.h"
 #include "dsp/DriveBus.h"
@@ -163,7 +164,8 @@ private:
     std::array<dsp::DynamicBand, dynamicBands.size()> dynamicEqs;
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGainSmoothed, outputGainSmoothed;
-    juce::SmoothedValue<float> widthSmoothed, wetMix;
+    juce::SmoothedValue<float> widthSmoothed;
+    dsp::BypassSwitch bypassSwitch;
     juce::AudioBuffer<float> dryBuffer, busBuffer, tiltDryBuffer;
 
     // Parallel drive bus, oversampled 2x or 4x (index 0 = 2x, 1 = 4x), with

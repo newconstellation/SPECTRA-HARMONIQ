@@ -134,12 +134,11 @@ void SpectraHarmoniqProcessor::prepareToPlay (double sampleRate, int samplesPerB
     inputGainSmoothed.reset (sampleRate, rampSeconds);
     outputGainSmoothed.reset (sampleRate, rampSeconds);
     widthSmoothed.reset (sampleRate, rampSeconds);
-    wetMix.reset (sampleRate, rampSeconds);
 
     inputGainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputGain->load()));
     outputGainSmoothed.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (outputGain->load()));
     widthSmoothed.setCurrentAndTargetValue (width->load() / 100.0f);
-    wetMix.setCurrentAndTargetValue (bypassParam->get() ? 0.0f : 1.0f);
+    bypassSwitch.prepare (sampleRate, bypassParam->get());
 
     const auto maxBlock = juce::jmax (1, samplesPerBlock);
     dryBuffer.setSize (2, maxBlock);
@@ -200,6 +199,7 @@ void SpectraHarmoniqProcessor::updateLatency()
         tiltOversampler().reset();
     }
     setLatencySamples (2 * latency);
+    bypassSwitch.setLatency (2 * latency);
 }
 
 void SpectraHarmoniqProcessor::reset()
@@ -323,7 +323,7 @@ void SpectraHarmoniqProcessor::updateDspFromParameters()
     inputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (inputGain->load()));
     outputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (outputGain->load()));
     widthSmoothed.setTargetValue (width->load() / 100.0f);
-    wetMix.setTargetValue (bypassParam->get() ? 0.0f : 1.0f);
+    bypassSwitch.setBypassed (bypassParam->get());
 }
 
 void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -344,11 +344,10 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const bool stereo = numChannels == 2;
     const auto chunkSize = dryBuffer.getNumSamples();
 
-    // Fully bypassed, with the fade out finished: the output is the delayed
-    // dry signal, exactly what the full path gives at wet = 0, so skip the
-    // processing. On the way back the DSP starts from clean state under the
-    // 20 ms fade in (dynamics and tube sag start from rest, as on a fresh insert).
-    if (bypassParam->get() && wetMix.getCurrentValue() <= 0.0f && ! wetMix.isSmoothing())
+    // Fully bypassed: the output is the delayed dry signal, so skip the
+    // processing. On the way back it restarts from clean state while the
+    // output is muted (see BypassSwitch), so its settling is never heard.
+    if (bypassSwitch.isFullyBypassed())
     {
         processBypassed (buffer, numChannels);
         return;
@@ -356,6 +355,7 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     if (suspended)
     {
         resetProcessingPath();
+        bypassSwitch.processingRestarted();
         suspended = false;
     }
 
@@ -455,7 +455,8 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
         processTiltDrive (left, right, n);
 
-        // Output gain and soft bypass against the (latency-aligned) dry signal.
+        // Output gain, and the bypass dip between the processed and the
+        // (latency-aligned) dry signal.
         dryDelay.process (0, dryBuffer.getWritePointer (0), n);
         if (stereo)
             dryDelay.process (1, dryBuffer.getWritePointer (1), n);
@@ -465,10 +466,11 @@ void SpectraHarmoniqProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         for (int i = 0; i < n; ++i)
         {
             const auto out = outputGainSmoothed.getNextValue();
-            const auto wet = wetMix.getNextValue();
-            left[i] = wet * left[i] * out + (1.0f - wet) * dryL[i];
+            float wet, dry;
+            bypassSwitch.next (wet, dry);
+            left[i] = wet * left[i] * out + dry * dryL[i];
             if (stereo)
-                right[i] = wet * right[i] * out + (1.0f - wet) * dryR[i];
+                right[i] = wet * right[i] * out + dry * dryR[i];
         }
 
         const auto solo = soloBand.load();
