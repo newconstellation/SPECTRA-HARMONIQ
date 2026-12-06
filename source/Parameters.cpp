@@ -39,6 +39,20 @@ namespace
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, version }, name, range, def, attrs));
     }
 
+    /** Drive amounts. The range reaches well below the point where the
+        saturators start to bend (0 dB), and the knob is skewed so the middle
+        of its travel sits at `centre`: most of the travel adds gentle colour,
+        and the old range (0 dB up) sits in the top third or so, so heavy
+        drive is still there but only near the end of the knob. The values
+        mean the same as before, so presets and sessions that stored 0 dB or
+        more sound exactly as they did. */
+    NormalisableRange<float> driveRange (float min, float max, float centre)
+    {
+        NormalisableRange<float> range (min, max, 0.01f);
+        range.setSkewForCentre (centre);
+        return range;
+    }
+
     const StringArray slopes { "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct" };
 }
 
@@ -154,7 +168,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         group->addChild (std::make_unique<AudioParameterChoice> (id (ids::driveSource), "Drive Source",
             StringArray { "Full Range", "Band Sends" }, 0));
         group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveAmount), "Drive",
-            NormalisableRange<float> (0.0f, 24.0f, 0.01f), 6.0f, db()));
+            driveRange (-30.0f, 24.0f, -6.0f), -6.0f, db()));
         group->addChild (std::make_unique<AudioParameterChoice> (id (ids::driveCharacter), "Drive Character",
             StringArray { "Tape", "Tube", "Iron" }, 0));
         group->addChild (std::make_unique<AudioParameterFloat> (id (ids::driveTone), "Drive Tone",
@@ -179,7 +193,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         auto xf = std::make_unique<AudioProcessorParameterGroup> ("xf", "Input Transformer", " | ");
         xf->addChild (std::make_unique<AudioParameterBool> (id (ids::transformerOn), "Transformer On", false));
         xf->addChild (std::make_unique<AudioParameterFloat> (id (ids::transformerDrive), "Transformer Drive",
-            NormalisableRange<float> (0.0f, 18.0f, 0.01f), 6.0f, db()));
+            driveRange (-30.0f, 18.0f, -6.0f), -6.0f, db()));
         xf->addChild (std::make_unique<AudioParameterFloat> (id (ids::transformerFreq), "Transformer Freq",
             freqRange (40.0f, 300.0f), 120.0f, hz()));
         layout.add (std::move (xf));
@@ -187,7 +201,7 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         auto td = std::make_unique<AudioProcessorParameterGroup> ("td", "Tilt Drive", " | ");
         td->addChild (std::make_unique<AudioParameterBool> (id (ids::tiltDriveOn), "Tilt Drive On", false));
         td->addChild (std::make_unique<AudioParameterFloat> (id (ids::tiltDriveAmount), "Tilt Drive",
-            NormalisableRange<float> (0.0f, 18.0f, 0.01f), 0.0f, db()));
+            driveRange (-36.0f, 18.0f, -12.0f), -12.0f, db()));
         td->addChild (std::make_unique<AudioParameterFloat> (id (ids::tiltDriveTilt), "Tilt",
             NormalisableRange<float> (-6.0f, 6.0f, 0.01f), 0.0f, db()));
         td->addChild (std::make_unique<AudioParameterChoice> (id (ids::tiltDriveChar), "Tilt Drive Character",

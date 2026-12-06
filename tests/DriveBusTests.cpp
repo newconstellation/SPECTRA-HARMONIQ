@@ -156,3 +156,43 @@ TEST (DriveBus, FocusRemovesOutOfRangeContent)
     runBus (bus, x, nullptr);
     EXPECT_LT (toneDb (x, 100, 24000) - 20.0 * std::log10 (0.01), -40.0);
 }
+
+TEST (DriveBus, MiddleOfTheKnobStaysCleanTopStillDistorts)
+{
+    // A -12 dBFS sine with the bus at 100 % mix, added to the dry signal as
+    // the plugin does. The Drive knob's centre is -6 dB: under 1.2 % THD
+    // there for every character; the old 0 dB minimum sits above that.
+    for (auto c : { DriveBus::Character::tape, DriveBus::Character::tube, DriveBus::Character::iron })
+    {
+        auto thdAt = [c] (double driveDb)
+        {
+            DriveBus bus;
+            bus.prepare (fs);
+            auto s = settingsWith (c, driveDb, DriveBus::Blend::parallel);
+            s.mix = 1.0;
+            bus.setSettings (s);
+            bus.reset();
+            const auto dry = sine (200, 0.25, 48000);
+            auto wet = dry;
+            for (size_t i = 0; i < wet.size(); i += 512)
+            {
+                const auto n = static_cast<int> (std::min<size_t> (512, wet.size() - i));
+                bus.setSettings (s);
+                bus.prepareInput (wet.data() + i, nullptr, n);
+                bus.saturate (wet.data() + i, nullptr, n);
+                bus.finishOutput (wet.data() + i, nullptr, n);
+            }
+            std::vector<float> out (dry.size());
+            for (size_t i = 0; i < out.size(); ++i)
+                out[i] = (i >= 2 ? dry[i - 2] : 0.0f) + wet[i];   // the bus is 2 samples late at 1x
+            const auto fundamental = std::pow (10.0, toneDb (out, 200, 24000) / 20.0);
+            double harmonics = 0.0;
+            for (int k = 2; k <= 10; ++k)
+                harmonics += std::pow (10.0, toneDb (out, 200.0 * k, 24000) / 10.0);
+            return 100.0 * std::sqrt (harmonics) / fundamental;
+        };
+        EXPECT_LT (thdAt (-6.0), 1.2) << static_cast<int> (c);
+        EXPECT_LT (thdAt (-30.0), 0.1) << static_cast<int> (c);
+        EXPECT_GT (thdAt (12.0), 3.0) << static_cast<int> (c);
+    }
+}

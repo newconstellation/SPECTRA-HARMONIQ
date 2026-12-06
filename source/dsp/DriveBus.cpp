@@ -71,7 +71,7 @@ void DriveBus::reset() noexcept
 void DriveBus::setSettings (const Settings& s) noexcept
 {
     settings = s;
-    targetDriveGain = dbToGain (std::clamp (s.driveDb, -12.0, 36.0));
+    targetDriveGain = dbToGain (std::clamp (s.driveDb, -48.0, 36.0));
     targetMixGain = s.enabled ? std::clamp (s.mix, 0.0, 1.0) * dbToGain (s.outputDb) : 0.0;
 
     targetHeadBump = s.character == Character::tape

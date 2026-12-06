@@ -38,7 +38,7 @@ void InputTransformer::reset() noexcept
 void InputTransformer::setSettings (const Settings& s) noexcept
 {
     settings = s;
-    drive = dbToGain (std::clamp (s.driveDb, 0.0, 36.0));
+    drive = dbToGain (std::clamp (s.driveDb, -48.0, 36.0));
     targetMix = s.enabled ? 1.0 : 0.0;
     for (auto& f : splitters)
         f.setCoefficients (std::clamp (s.freqHz, 20.0, 1000.0), fs);
@@ -106,7 +106,7 @@ void TiltDrive::reset() noexcept
 void TiltDrive::setSettings (const Settings& s) noexcept
 {
     settings = s;
-    drive = dbToGain (std::clamp (s.driveDb, 0.0, 36.0));
+    drive = dbToGain (std::clamp (s.driveDb, -48.0, 36.0));
 
     const auto t = std::clamp (s.tiltDb, -12.0, 12.0);
     lowGain = dbToGain (-t * 0.5);
