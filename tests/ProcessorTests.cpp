@@ -341,3 +341,111 @@ TEST_F (ProcessorTest, EditorOpensAndRenders)
         juce::PNGImageFormat().writeImageToStream (image, out);
     }
 }
+
+namespace
+{
+    /** Renders a 110 Hz sine (plus a 2.5 kHz tone) through a typical, coloured
+        setting, toggling bypass, and returns the worst click: the largest
+        second difference of the output, relative to the steady state. */
+    double worstBypassClick (SpectraHarmoniqProcessor& p, bool print = false)
+    {
+        setParam (p, "low_gain", 6.0f);
+        setParam (p, "pres_gain", 4.0f);
+        setParam (p, "air_gain", 5.0f);
+        setParam (p, "lc_on", 1.0f);
+        setParam (p, "lc_freq", 30.0f);
+        setParam (p, "lc_slope", 3.0f);
+        setParam (p, "dyn1_on", 1.0f);
+        setParam (p, "dyn1_thresh", -30.0f);
+        setParam (p, "drv_on", 1.0f);
+        setParam (p, "drv_mix", 40.0f);
+        setParam (p, "xf_on", 1.0f);
+        setParam (p, "td_on", 1.0f);
+        setParam (p, "out_gain", -3.0f);
+        p.prepareToPlay (fs, blockSize);
+
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        double prev[2] = { 0, 0 }, steady = 0, worst = 0;
+        const int blocks = static_cast<int> (4 * fs) / blockSize;
+        for (int b = 0; b < blocks; ++b)
+        {
+            if (b == blocks / 4)     setParam (p, "bypass", 1.0f);
+            if (b == blocks / 2)     setParam (p, "bypass", 0.0f);
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const auto t = (b * blockSize + i) / fs;
+                const auto x = 0.4 * std::sin (2.0 * std::numbers::pi * 110.0 * t) + 0.05 * std::sin (2.0 * std::numbers::pi * 2500.0 * t);
+                buffer.setSample (0, i, (float) x);
+                buffer.setSample (1, i, (float) (0.9 * x));
+            }
+            p.processBlock (buffer, midi);
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const double y = buffer.getSample (0, i);
+                const auto d2 = std::abs (y - 2.0 * prev[0] + prev[1]);
+                prev[1] = prev[0];
+                prev[0] = y;
+                const auto n = b * blockSize + i;
+                if (n < static_cast<int> (0.1 * fs))
+                    continue;
+                if (b < blocks / 4 || b >= blocks * 7 / 8)
+                    steady = std::max (steady, d2);
+                else
+                    worst = std::max (worst, d2);
+                if (print && steady > 0 && b >= blocks / 4 && b < blocks * 7 / 8 && d2 > 1.5 * steady)
+                    std::printf ("click %d (%.1f ms after %s): %.4f\n", n, 1000.0 * (n % (blocks / 4 * blockSize)) / fs, b < blocks / 2 ? "bypass" : "un-bypass", d2 / steady);
+            }
+        }
+        if (print)
+            std::printf ("worst %.2f\n", worst / steady);
+        return worst / steady;
+    }
+}
+
+TEST_F (ProcessorTest, BypassSwitchesWithoutClicks)
+{
+    // In and out of bypass: a dip (fade out, mute while the processing
+    // settles, fade in), never a crossfade that lets the restart through.
+    for (const auto os : { 0.0f, 1.0f, 2.0f })
+    {
+        SpectraHarmoniqProcessor p;
+        setParam (p, "os", os);
+        EXPECT_LT (worstBypassClick (p), 1.5) << "os " << os;
+    }
+}
+
+TEST_F (ProcessorTest, UnbypassStaysMutedWhileTheProcessingSettles)
+{
+    processor.prepareToPlay (fs, blockSize);
+    const auto latency = processor.getLatencySamples();
+    juce::AudioBuffer<float> buffer (2, 64);
+    juce::MidiBuffer midi;
+    auto feed = [&] (int start)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 64; ++i)
+                buffer.setSample (ch, i, 0.3f + 0.1f * (float) std::sin (2.0 * std::numbers::pi * 440.0 * (start + i) / fs));  // never crosses zero
+        processor.processBlock (buffer, midi);
+    };
+    setParam (processor, "bypass", 1.0f);
+    for (int done = 0; done < static_cast<int> (0.2 * fs); done += 64)
+        feed (done);
+    setParam (processor, "bypass", 0.0f);
+    // The dry signal fades out in 5 ms, then nothing until the processing
+    // has run for the latency plus 30 ms.
+    int silentFrom = -1, soundFrom = -1;
+    for (int done = 0; done < static_cast<int> (0.1 * fs); done += 64)
+    {
+        feed (done);
+        for (int i = 0; i < 64; ++i)
+        {
+            const auto loud = std::abs (buffer.getSample (0, i)) > 1.0e-6f;
+            if (! loud && silentFrom < 0) silentFrom = done + i;
+            if (loud && silentFrom >= 0 && soundFrom < 0) soundFrom = done + i;
+        }
+    }
+    EXPECT_LE (silentFrom, static_cast<int> (0.0055 * fs));
+    EXPECT_GE (soundFrom, latency + static_cast<int> (0.030 * fs) - 1);
+    EXPECT_LE (soundFrom, latency + static_cast<int> (0.032 * fs));
+}
