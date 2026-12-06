@@ -130,3 +130,53 @@ TEST (TiltDrive, OffPassesDryThrough)
     runTilt (t, y, true);
     EXPECT_EQ (x, y);
 }
+
+namespace
+{
+    /** THD in % (harmonics 2..10 against the fundamental), steady state. */
+    double thdPercent (const std::vector<float>& x, double freq, int start)
+    {
+        const auto fundamental = std::pow (10.0, toneDb (x, freq, start) / 20.0);
+        double harmonics = 0.0;
+        for (int k = 2; k <= 10; ++k)
+            harmonics += std::pow (10.0, toneDb (x, freq * k, start) / 10.0);
+        return 100.0 * std::sqrt (harmonics) / fundamental;
+    }
+}
+
+TEST (TiltDrive, MiddleOfTheKnobStaysCleanTopStillDistorts)
+{
+    // A -12 dBFS sine, fully wet (the drive is in series here). The Drive
+    // knob's centre is -12 dB: under 1.2 % THD there for every character,
+    // while the top of the knob (+18 dB) still drives hard.
+    for (auto c : { DriveBus::Character::tape, DriveBus::Character::tube, DriveBus::Character::iron })
+    {
+        auto thdAt = [c] (double driveDb)
+        {
+            TiltDrive t;
+            t.prepare (fs);
+            t.setSettings ({ true, driveDb, 0.0, c, 1.0 });
+            auto x = sine (200, 0.25, 48000);
+            runTilt (t, x, true);
+            return thdPercent (x, 200, 24000);
+        };
+        EXPECT_LT (thdAt (-12.0), 1.2) << static_cast<int> (c);
+        EXPECT_LT (thdAt (-36.0), 0.1) << static_cast<int> (c);
+        EXPECT_GT (thdAt (18.0), 15.0) << static_cast<int> (c);
+    }
+}
+
+TEST (InputTransformer, MiddleOfTheKnobStaysClean)
+{
+    auto thdAt = [] (double driveDb)
+    {
+        InputTransformer xf;
+        xf.prepare (fs);
+        xf.setSettings ({ true, driveDb, 120.0 });
+        auto x = sine (60, 0.25, 48000);
+        xf.process (0, x.data(), static_cast<int> (x.size()));
+        return thdPercent (x, 60, 24000);
+    };
+    EXPECT_LT (thdAt (-6.0), 1.0);
+    EXPECT_GT (thdAt (18.0), 8.0);
+}

@@ -247,9 +247,29 @@ TEST_F (ProcessorTest, OldSessionsGetSideThresholdFromSharedThreshold)
     EXPECT_NEAR (processor.apvts.getRawParameterValue ("dyn1_sthresh")->load(), -33.0f, 0.05f);
 }
 
-TEST_F (ProcessorTest, TiltDriveStartsAtZero)
+TEST_F (ProcessorTest, DriveKnobsStartInTheirCleanRange)
 {
-    EXPECT_FLOAT_EQ (processor.apvts.getRawParameterValue ("td_drive")->load(), 0.0f);
+    // Each Drive knob's default is the middle of its travel, and the old
+    // 0 dB minimum sits well past the middle.
+    for (auto [id, centre] : { std::pair { "drv_drive", -6.0f }, { "xf_drive", -6.0f }, { "td_drive", -12.0f } })
+    {
+        auto* p = processor.apvts.getParameter (id);
+        ASSERT_NE (p, nullptr);
+        EXPECT_FLOAT_EQ (processor.apvts.getRawParameterValue (id)->load(), centre) << id;
+        EXPECT_NEAR (p->convertFrom0to1 (0.5f), centre, 0.02f) << id;
+        EXPECT_GT (p->convertTo0to1 (0.0f), 0.55f) << id;
+    }
+}
+
+TEST_F (ProcessorTest, OldDriveValuesLoadUnchanged)
+{
+    // Sessions and presets store the dB value, and the old 0..24 / 0..18 dB
+    // ranges sit inside the new ones, so old settings come back exactly.
+    for (auto [id, value] : { std::pair { "drv_drive", 24.0f }, { "drv_drive", 0.0f }, { "xf_drive", 18.0f }, { "td_drive", 0.0f } })
+    {
+        setParam (processor, id, value);
+        EXPECT_NEAR (processor.apvts.getRawParameterValue (id)->load(), value, 0.01f) << id;
+    }
 }
 
 TEST_F (ProcessorTest, FactoryPresetsLoadAndTrackEdits)
