@@ -23,27 +23,17 @@ fine for local testing.
 
 ## Installer (macOS)
 
-```sh
-packaging/build_installer.sh
-```
+Every merge to `main` builds an installer for the AU and VST3 (universal, into
+`/Library/Audio/Plug-Ins/`), under Artifacts on the workflow run's page. A tag
+like `v1.0.0` also publishes it as a GitHub Release. Both are signed and
+notarized once the signing secret is set up: see
+[packaging/README.md](packaging/README.md).
 
-Builds a universal (Apple silicon + Intel) Release and writes
-`dist/SPECTRA-HARMONIQ-<version>-macOS.pkg`, which installs the AU and VST3
-into `/Library/Audio/Plug-Ins/`. The version comes from `project()` in
-`CMakeLists.txt`. Raise it (at least the last number) for every build you
-install for testing: macOS and DAWs cache Audio Units by version, and can keep
-loading an older copy otherwise.
+To build one on your own Mac: `packaging/build_installer.sh`.
 
-Signing and notarization are optional, through environment variables:
-
-| Variable | What |
-|---|---|
-| `SH_SIGN_APP` | "Developer ID Application: …" identity, signs the plug-ins |
-| `SH_SIGN_INSTALLER` | "Developer ID Installer: …" identity, signs the .pkg |
-| `SH_NOTARY_PROFILE` | `notarytool` keychain profile, notarizes and staples the .pkg |
-
-Without them the installer is unsigned: fine on your own Macs, while other
-people get a Gatekeeper warning and need to right-click > Open.
+The version comes from `project()` in `CMakeLists.txt`. Raise it (at least the
+last number) for every build you install for testing: macOS and DAWs cache Audio
+Units by version, and can keep loading an older copy otherwise.
 
 ## Layout
 
