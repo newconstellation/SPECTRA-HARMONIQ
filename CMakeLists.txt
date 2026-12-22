@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 
+# Must come before project(), which otherwise fixes it to the build Mac's own version.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+
 project(SPECTRA_HARMONIQ VERSION 0.2.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
 option(SH_BUILD_TESTS "Build the DSP unit tests" ON)
 option(SH_BUILD_PLUGIN "Build the JUCE plugin (needs JUCE)" ON)
